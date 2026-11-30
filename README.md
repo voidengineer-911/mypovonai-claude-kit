@@ -4,7 +4,7 @@ Run 5 Claude Code agents on one repo without them committing on each other's bra
 
 10 hooks that block the classic agent mistakes (git add -A, --no-verify, pkill -f, stash pop) + one worktree per task with APFS-cloned deps (0.2 GB instead of 2.3 GB). Plain bash, no daemon, nothing phones home. macOS and Linux.
 
-<!-- DEMO GIF: render docs/demo.tape with vhs (`brew install vhs && vhs docs/demo.tape`) and replace this comment with ![demo](docs/demo.gif) -->
+![kit demo: a worktree with cloned dependencies, an agent mistake blocked, kit stats](docs/demo.gif)
 
 ## Why
 
