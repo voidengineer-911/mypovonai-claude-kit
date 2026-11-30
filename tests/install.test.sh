@@ -9,7 +9,7 @@ count_other() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); 
 
 echo "fresh install (no settings.json yet)"
 assert_exit 0 "install.sh succeeds" bash "$ROOT/install.sh"
-assert_eq 11 "$(count_hooks)" "11 hook entries wired (10 hooks; protect-config on two matchers)"
+assert_eq 13 "$(count_hooks)" "13 hook entries wired (12 hooks; protect-config on two matchers)"
 assert_file "$K/bin/new-task-worktree.sh" "bin copied"
 assert_file "$K/lib/kit-config.sh" "lib copied"
 assert_file "$K/hooks/block-no-verify.sh" "hooks copied"
@@ -21,7 +21,7 @@ echo "# my edit" >> "$K/kit.conf"
 
 echo "idempotent re-install"
 assert_exit 0 "second install succeeds" bash "$ROOT/install.sh"
-assert_eq 11 "$(count_hooks)" "still exactly 11 entries (no duplicates)"
+assert_eq 13 "$(count_hooks)" "still exactly 13 entries (no duplicates)"
 assert_contains "$(cat "$K/kit.conf")" "# my edit" "a user-edited kit.conf is not overwritten"
 
 echo "the installed tools run from the installed location"
@@ -72,7 +72,7 @@ ln -s "$T/dotfiles/settings.json" "$S"
 assert_exit 0 "install with a symlinked settings.json" bash "$ROOT/install.sh"
 assert_eq link "$([ -L "$S" ] && echo link || echo file)" "settings.json is still a symlink"
 assert_eq "$T/dotfiles/settings.json" "$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$S")" "it still points at the dotfiles copy"
-assert_eq 11 "$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(sum(1 for ev in d["hooks"].values() for g in ev for h in g["hooks"]))' "$T/dotfiles/settings.json")" "hooks were written to the TARGET"
+assert_eq 13 "$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(sum(1 for ev in d["hooks"].values() for g in ev for h in g["hooks"]))' "$T/dotfiles/settings.json")" "hooks were written to the TARGET"
 assert_eq 640 "$(stat -c %a "$T/dotfiles/settings.json" 2>/dev/null || stat -f %Lp "$T/dotfiles/settings.json")" "file mode 640 preserved"
 assert_exit 0 "uninstall with a symlinked settings.json" bash "$ROOT/uninstall.sh"
 assert_eq link "$([ -L "$S" ] && echo link || echo file)" "still a symlink after uninstall"
@@ -82,11 +82,11 @@ assert_eq opus "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[
 echo "KIT_DISABLED_HOOKS in install"
 rm -rf "$HOME/.claude"; mkdir -p "$HOME/.claude"
 KIT_DISABLED_HOOKS="block-stash-pop,protect-config" bash "$ROOT/install.sh" >/dev/null 2>&1
-assert_eq 8 "$(count_hooks)" "two disabled hooks are left out (11 entries - 3)"
+assert_eq 10 "$(count_hooks)" "two disabled hooks are left out (13 entries - 3)"
 assert_eq 0 "$(grep -c 'block-stash-pop' "$S")" "block-stash-pop not wired"
 bash "$ROOT/install.sh" >/dev/null 2>&1
-assert_eq 11 "$(count_hooks)" "re-install without the variable wires them again"
+assert_eq 13 "$(count_hooks)" "re-install without the variable wires them again"
 KIT_DISABLED_HOOKS="block-no-verify" bash "$ROOT/install.sh" >/dev/null 2>&1
-assert_eq 10 "$(count_hooks)" "re-install with a hook disabled removes its entry"
+assert_eq 12 "$(count_hooks)" "re-install with a hook disabled removes its entry"
 
 finish

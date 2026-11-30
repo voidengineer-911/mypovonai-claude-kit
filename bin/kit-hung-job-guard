@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# kit-hung-job-guard - kill a scheduled job that has outlived any plausible run: kit hung-job-guard [sweep|run|list]
+# kit-summary: register long jobs with a ceiling and kill the ones that outlive it (only processes it was told about)
+#
+# WHY. A scheduled job that wedges (a network call with no timeout, a lock that never frees) does not fail, it goes
+# QUIET: the scheduler will not start a new run while one is in flight, so the job silently stops doing its work while
+# still reading "running". A per-command timeout is the right fix and still leaves every future script one forgotten
+# timeout away from the same hole. This is the BACKSTOP: it does not care WHY a job is stuck, only that it outlived its
+# ceiling. It makes no network calls.
+#
+#   kit hung-job-guard run --name NAME --ceiling SECONDS -- <command...>
+#        run a command and register it ($KIT_STATE_DIR/jobs/NAME.job: pid, start time, ceiling); returns its exit status
+#   kit hung-job-guard sweep [--dry-run]       (the default) kill every registered job past its ceiling, then notify
+#   kit hung-job-guard list                    show the registry
+# SAFETY: it only ever signals a pid that `run` recorded, never a process found by name or pattern (a name match can
+# hit an innocent process), and the whole child tree of that pid is TERMed first, KILLed after 3 s if it ignores it.
+# A record whose process is already gone is dropped. An unreadable record is skipped, never acted on. DRY_RUN=1 or
+# --dry-run only reports. Alerts go through $KIT_NOTIFY_CMD.
+# Exit: 0 | 64 usage
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/kit-config.sh
+. "$HERE/../lib/kit-config.sh" && kit_config_load
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+JD="$KIT_STATE_DIR/jobs"
+sub="${1:-sweep}"; [ "$#" -gt 0 ] && shift
+DRY="${DRY_RUN:-0}"; NAME=""; CEIL=""; CMD=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --name) NAME="${2:?}"; shift 2 ;; --ceiling) CEIL="${2:?}"; shift 2 ;; --dry-run) DRY=1; shift ;;
+    --) shift; CMD=("$@"); break ;;
+    *) args_unknown "${BASH_SOURCE[0]}" "$1" ;;
+  esac
+done
+mkdir -p "$JD" || exit 64
+
+case "$sub" in
+  run)
+    case "$NAME" in ''|*[!A-Za-z0-9._-]*) echo "kit hung-job-guard: --name is required (letters, digits . _ -)" >&2; exit 64 ;; esac
+    case "$CEIL" in ''|*[!0-9]*) echo "kit hung-job-guard: --ceiling must be whole seconds" >&2; exit 64 ;; esac
+    [ "${#CMD[@]}" -gt 0 ] || { echo "kit hung-job-guard: no command (put it after --)" >&2; exit 64; }
+    "${CMD[@]}" & pid=$!
+    printf '%s %s %s\n' "$pid" "$(date +%s)" "$CEIL" > "$JD/$NAME.job"
+    trap 'kill -TERM "$pid" 2>/dev/null' TERM INT
+    wait "$pid"; rc=$?
+    rm -f "$JD/$NAME.job"
+    exit "$rc" ;;
+  list)
+    for f in "$JD"/*.job; do
+      [ -f "$f" ] || continue
+      read -r pid start ceil < "$f" || continue
+      printf '%s pid=%s age=%ss ceiling=%ss\n' "$(basename "$f" .job)" "$pid" "$(( $(date +%s) - ${start:-0} ))" "$ceil"
+    done ;;
+  sweep)
+    killed=""; checked=0
+    for f in "$JD"/*.job; do
+      [ -f "$f" ] || continue
+      pid=""; start=""; ceil=""
+      read -r pid start ceil < "$f" || continue
+      case "$pid$start$ceil" in *[!0-9]*|'') continue ;; esac   # unreadable record: skipped, never acted on
+      [ -n "$pid" ] && [ -n "$start" ] && [ -n "$ceil" ] || continue
+      name="$(basename "$f" .job)"
+      if ! kill -0 "$pid" 2>/dev/null; then [ "$DRY" = 1 ] || rm -f "$f"; continue; fi
+      checked=$((checked + 1))
+      age=$(( $(date +%s) - start ))
+      # a record older than a week is a leftover (its pid may belong to something else by now): drop it, never act on it
+      if [ "$age" -gt 604800 ]; then [ "$DRY" = 1 ] || rm -f "$f"; continue; fi
+      [ "$age" -gt "$ceil" ] || continue
+      if [ "$DRY" = 1 ]; then killed="$killed$name (pid $pid, ${age}s > ${ceil}s): DRY RUN, not killed"$'\n'; continue; fi
+      tree="$(_ut_tree "$pid")"
+      # shellcheck disable=SC2086  # a pid list, split on purpose
+      kill -TERM $tree "$pid" 2>/dev/null
+      sleep 3
+      # shellcheck disable=SC2086
+      kill -KILL $tree "$pid" 2>/dev/null
+      rm -f "$f"
+      killed="$killed$name: stuck ${age}s (ceiling ${ceil}s); killed so the schedule can resume"$'\n'
+    done
+    if [ -n "$killed" ]; then
+      printf '%s' "$killed"
+      [ "$DRY" = 1 ] || kit_notify "hung-job-guard" "$(printf 'stuck job(s) of %s checked:\n%s' "$checked" "$killed")" >/dev/null
+    else
+      echo "kit hung-job-guard: $checked registered job(s) running, none over their ceiling"
+    fi ;;
+  *) echo "usage: kit hung-job-guard {sweep|run|list}" >&2; exit 64 ;;
+esac
+exit 0

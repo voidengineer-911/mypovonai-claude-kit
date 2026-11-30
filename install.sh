@@ -91,6 +91,8 @@ WIRING = [
     ("PreToolUse", "Bash", "protect-config.sh"),
     ("PostToolUse", "Bash|EnterWorktree", "post-worktree-deps.sh"),
     ("PostToolUse", "Bash", "post-merge-auto-cleanup.sh"),
+    ("SessionStart", "", "handoff-session-start.sh"),
+    ("PreCompact", "", "handoff-precompact.sh"),
 ]
 hooks = data.setdefault("hooks", {})
 if not isinstance(hooks, dict):
@@ -108,9 +110,9 @@ for event, matcher, name in WIRING:
         skipped += 1
         continue
     groups = hooks.setdefault(event, [])
-    group = next((g for g in groups if isinstance(g, dict) and g.get("matcher") == matcher), None)
+    group = next((g for g in groups if isinstance(g, dict) and (g.get("matcher") or "") == matcher), None)
     if group is None:
-        group = {"matcher": matcher, "hooks": []}
+        group = {"matcher": matcher, "hooks": []} if matcher else {"hooks": []}
         groups.append(group)
     entries = group.setdefault("hooks", [])
     if any(isinstance(h, dict) and h.get("command") == cmd for h in entries):

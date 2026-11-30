@@ -49,9 +49,11 @@ if isinstance(hooks, dict):
         groups = hooks[event]
         if not isinstance(groups, list):
             continue
+        emptied = []
         for g in groups:
             if not isinstance(g, dict) or not isinstance(g.get("hooks"), list):
                 continue
+            had = len(g["hooks"])
             keep = []
             for h in g["hooks"]:
                 c = h.get("command", "") if isinstance(h, dict) else ""
@@ -60,7 +62,9 @@ if isinstance(hooks, dict):
                 else:
                     keep.append(h)
             g["hooks"] = keep
-        hooks[event] = [g for g in groups if not (isinstance(g, dict) and g.get("hooks") == [] and "matcher" in g)]
+            if had and not keep:
+                emptied.append(id(g))   # only a group WE emptied is dropped; a user's own empty group stays
+        hooks[event] = [g for g in groups if not (isinstance(g, dict) and g.get("hooks") == [] and ("matcher" in g or id(g) in emptied))]
         if hooks[event] == []:
             del hooks[event]
     if hooks == {}:

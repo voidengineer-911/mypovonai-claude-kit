@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# kit-loop-watchdog - keep a long-running agent loop alive, but never forever blind: kit loop-watchdog [options] -- <command...>
+# kit-summary: restart-on-exit supervisor with a restart cap per hour, a progress check and a stop file
+#
+# WHY. A keepalive that restarts a command whenever it exits will happily restart one that does nothing: a loop once
+# restarted 81 times in a row, burning an expensive model run on every pass without making progress. A supervisor must
+# stop when a run makes no progress, cap restarts per hour, and honour a stop file the operator can write.
+#
+#   kit loop-watchdog --name NAME [--max-restarts-per-hour 6] [--progress-file FILE | --progress-cmd CMD]
+#                     [--max-no-progress 2] [--restart-delay 5] [--always] -- <command...>
+#   kit loop-watchdog --name NAME --status        print the counters of a named loop
+#   --name        names the state dir $KIT_STATE_DIR/loops/<name>/ (restart log, stop and done markers)
+#   --progress-file  progress = the file's size and mtime changed since the previous run ended
+#   --progress-cmd   progress = the command's output changed (a git sha, a counter, a PR count...)
+#   --max-no-progress  consecutive runs without progress before it stops (default 2; needs a progress source)
+#   --always      restart even after exit 0 (default: exit 0 means the work is finished and the watchdog stops)
+# It also stops when: the file loops/<name>/stop exists, or $KIT_STATE_DIR/loop.stop exists, or the command writes
+# loops/<name>/done (a writable done-marker), or more than --max-restarts-per-hour restarts happened in the last hour.
+# Every stop sends one message through $KIT_NOTIFY_CMD (stdout when unset). Run it under your own process supervisor
+# or a terminal; it is a plain foreground loop, never a detached daemon.
+# Exit: 0 finished (exit 0 / done marker) | 3 stopped: no progress | 4 stopped: restart cap | 5 stopped: stop file | 64 usage
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/kit-config.sh
+. "$HERE/../lib/kit-config.sh" && kit_config_load
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+NAME=""; MAXR=6; PFILE=""; PCMD=""; MAXNP=2; DELAY=5; ALWAYS=0; STATUS=0; CMD=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --name) NAME="${2:?}"; shift 2 ;; --max-restarts-per-hour) MAXR="${2:?}"; shift 2 ;;
+    --progress-file) PFILE="${2:?}"; shift 2 ;; --progress-cmd) PCMD="${2:?}"; shift 2 ;;
+    --max-no-progress) MAXNP="${2:?}"; shift 2 ;; --restart-delay) DELAY="${2:?}"; shift 2 ;;
+    --always) ALWAYS=1; shift ;; --status) STATUS=1; shift ;;
+    --) shift; CMD=("$@"); break ;;
+    *) args_unknown "${BASH_SOURCE[0]}" "$1" ;;
+  esac
+done
+case "$NAME" in ''|*[!A-Za-z0-9._-]*) echo "kit loop-watchdog: --name is required (letters, digits . _ -)" >&2; exit 64 ;; esac
+for v in "$MAXR" "$MAXNP" "$DELAY"; do case "$v" in ''|*[!0-9]*) echo "kit loop-watchdog: numeric options must be whole numbers" >&2; exit 64 ;; esac; done
+SD="$KIT_STATE_DIR/loops/$NAME"; mkdir -p "$SD" || exit 64
+RLOG="$SD/restarts"; touch "$RLOG"
+restarts_last_hour() { local cut=$(( $(date +%s) - 3600 )); awk -v c="$cut" '$1 >= c {n++} END {print n+0}' "$RLOG"; }
+if [ "$STATUS" = 1 ]; then
+  echo "loop $NAME: $(wc -l < "$RLOG" | tr -d ' ') start(s) logged, $(restarts_last_hour) in the last hour; stop file: $([ -e "$SD/stop" ] && echo yes || echo no); done marker: $([ -e "$SD/done" ] && echo yes || echo no)"
+  exit 0
+fi
+[ "${#CMD[@]}" -gt 0 ] || { echo "kit loop-watchdog: no command (put it after --)" >&2; exit 64; }
+stopfile() { [ -e "$SD/stop" ] || [ -e "$KIT_STATE_DIR/loop.stop" ]; }
+progress_token() {
+  if [ -n "$PFILE" ]; then
+    [ -e "$PFILE" ] || { echo "missing"; return; }
+    echo "$(stat -c '%s:%Y' "$PFILE" 2>/dev/null || stat -f '%z:%m' "$PFILE" 2>/dev/null)"
+  elif [ -n "$PCMD" ]; then sh -c "$PCMD" 2>/dev/null | kit_sha256
+  else echo none; fi
+}
+halt() { # <exit code> <message>
+  echo "kit loop-watchdog[$NAME]: $2" >&2
+  kit_notify "loop-watchdog: $NAME stopped" "$2" >/dev/null
+  exit "$1"
+}
+rm -f "$SD/done"
+last="$(progress_token)"; strikes=0
+while :; do
+  stopfile && halt 5 "stop file present; not (re)starting"
+  n="$(restarts_last_hour)"
+  [ "$n" -le "$MAXR" ] || halt 4 "$n starts in the last hour (cap $MAXR); not restarting. Look at why it keeps exiting."
+  date +%s >> "$RLOG"
+  "${CMD[@]}"; rc=$?
+  [ -e "$SD/done" ] && { echo "kit loop-watchdog[$NAME]: done marker written; finished"; exit 0; }
+  if [ "$rc" = 0 ] && [ "$ALWAYS" = 0 ]; then echo "kit loop-watchdog[$NAME]: command exited 0; finished"; exit 0; fi
+  if [ -n "$PFILE$PCMD" ]; then
+    now="$(progress_token)"
+    if [ "$now" = "$last" ]; then strikes=$((strikes + 1)); else strikes=0; fi
+    last="$now"
+    [ "$strikes" -lt "$MAXNP" ] || halt 3 "$strikes consecutive run(s) ended with no progress (last exit $rc); not restarting"
+  fi
+  stopfile && halt 5 "stop file present; not restarting"
+  sleep "$DELAY"
+done
