@@ -1,0 +1,219 @@
+name: AI review
+
+# Reusable workflow (workflow_call): an independent AI review of every PR except an all-safe one (docs, markdown, newly
+# added tests). It uses YOUR Anthropic API key (secret ANTHROPIC_API_KEY); nothing is sent anywhere else.
+#
+# THE GATE RUNS FROM THE BASE BRANCH. Call this workflow from a caller whose trigger is `pull_request_target`: the caller
+# file comes from the base branch, the kit scripts are checked out from the kit repo at a ref YOU pin, and the PR's
+# commits are fetched as DATA (git diff) only: never checked out, never executed. A PR that edits the gate cannot change
+# how it is judged, and the edit is itself a non-safe path, so it is reviewed.
+#
+# Classification is fail-closed (ci/ai-review/risky-paths.mjs): only docs, markdown and NEWLY ADDED test files skip review.
+# Risky + any infra problem (no key, CLI crash, bad JSON) = FAIL, never pass (set fail-closed: false for advisory use).
+# FORK PRs are never reviewed with secrets and never skipped: they stay red until a maintainer reviews and adds the label
+# `ai-review-passed`. A diff of 400 KB or more is not bot-reviewed: it needs a commit status `kit/review` = success from an
+# account listed in the `stamp-creators` input, or a human adds the label.
+# APPROVAL IS NEVER CARRIED BY AUTOMATION: every push strips `ai-review-passed`; a maintainer (or relabel-after-review)
+# re-applies it for the new head.
+#
+# Caller example (.github/workflows/ai-review.yml in YOUR repo):
+#   on:
+#     pull_request_target:
+#       types: [opened, synchronize, reopened, ready_for_review]
+#   jobs:
+#     review:
+#       uses: voidengineer-911/mypovonai-claude-kit/.github/workflows/ai-review.yml@v0.2.0
+#       with: { kit-ref: v0.2.0 }
+#       secrets: { ANTHROPIC_API_KEY: "${{ secrets.ANTHROPIC_API_KEY }}" }
+on:
+  workflow_call:
+    inputs:
+      kit-ref:
+        description: Tag or commit of mypovonai-claude-kit whose ci/ scripts are used (pin it)
+        type: string
+        default: v0.2.0
+      fail-closed:
+        description: A missing key or an infra problem fails a risky PR (true) or lets it through (false)
+        type: boolean
+        default: true
+      stamp-creators:
+        description: Comma separated accounts whose `kit/review` commit status may stand in for a review of a 400 KB+ diff
+        type: string
+        default: ''
+      model:
+        description: Optional model name for the review
+        type: string
+        default: ''
+      claude-cli-version:
+        description: Version of @anthropic-ai/claude-code installed for the review
+        type: string
+        default: 2.1.310
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  statuses: read
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  classify:
+    name: AI review classify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    outputs:
+      risky: ${{ steps.paths.outputs.risky }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: voidengineer-911/mypovonai-claude-kit
+          ref: ${{ inputs.kit-ref }}
+          path: .kit
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "+refs/pull/$PR/head:refs/pr/head"
+          [ "$(git rev-parse refs/pr/head)" = "$HEAD" ] || { echo "::error::PR head moved while the job started; re-run"; exit 1; }
+          # a new head invalidates any earlier pass: the label must always describe the CURRENT head
+          gh pr edit "$PR" --remove-label ai-review-passed 2>/dev/null || true
+          git diff --name-status --no-renames "origin/$BASE_REF...refs/pr/head" > changed.txt
+          node .kit/ci/ai-review/risky-paths.mjs < changed.txt > risky.txt
+          if [ -s risky.txt ]; then
+            echo "risky=true" >> "$GITHUB_OUTPUT"
+            gh label create risky-path --color B60205 --description "needs ai-review-passed (anything but docs, markdown or newly added tests)" 2>/dev/null || true
+            gh pr edit "$PR" --add-label risky-path
+            echo "paths that need review:"; cat risky.txt
+          else
+            echo "risky=false" >> "$GITHUB_OUTPUT"
+            gh pr edit "$PR" --remove-label risky-path 2>/dev/null || true
+            echo "all-safe diff (docs, markdown, newly added tests only): review not required"
+          fi
+
+  review:
+    name: AI review
+    needs: classify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft && needs.classify.outputs.risky == 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: voidengineer-911/mypovonai-claude-kit
+          ref: ${{ inputs.kit-ref }}
+          path: .kit
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - name: Require the API key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          FAIL_CLOSED: ${{ inputs.fail-closed }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            if [ "$FAIL_CLOSED" = "false" ]; then echo "::warning::ANTHROPIC_API_KEY is not set; the AI review was skipped (fail-closed: false)"; echo "SKIP_REVIEW=1" >> "$GITHUB_ENV"; exit 0; fi
+            echo "::error::ANTHROPIC_API_KEY is not set. This PR cannot merge unreviewed. Add your own key as a repository or organisation secret."
+            exit 1
+          fi
+      - name: Install the Claude CLI (pinned)
+        if: env.SKIP_REVIEW != '1'
+        env:
+          CLI_VERSION: ${{ inputs.claude-cli-version }}
+        run: |
+          set -euo pipefail
+          # into this job's RUNNER_TEMP, never --global; --ignore-scripts skips the package's postinstall, which copies the
+          # per-platform native binary over the bin stub, so link the binary npm installed for this platform ourselves
+          npm install --prefix "$RUNNER_TEMP/claude-cli" --no-save --ignore-scripts "@anthropic-ai/claude-code@$CLI_VERSION"
+          bin="$(ls "$RUNNER_TEMP"/claude-cli/node_modules/@anthropic-ai/claude-code-*/claude 2>/dev/null | head -1 || true)"
+          mkdir -p "$RUNNER_TEMP/claude-cli/bin"
+          if [ -n "$bin" ] && [ -x "$bin" ]; then ln -sf "$bin" "$RUNNER_TEMP/claude-cli/bin/claude"
+          else ln -sf "$RUNNER_TEMP/claude-cli/node_modules/.bin/claude" "$RUNNER_TEMP/claude-cli/bin/claude"; fi
+          echo "$RUNNER_TEMP/claude-cli/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/claude-cli/bin/claude" --version
+      - name: Build the diff (fail closed when it is too large)
+        id: diff
+        if: env.SKIP_REVIEW != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          AI_REVIEW_STAMP_CREATORS: ${{ inputs.stamp-creators }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "+refs/pull/$PR/head:refs/pr/head"
+          [ "$(git rev-parse refs/pr/head)" = "$HEAD" ] || { echo "::error::PR head moved while the job started; re-run"; exit 1; }
+          git diff --no-renames --unified=3 "origin/$BASE_REF...refs/pr/head" > pr.diff
+          size="$(wc -c < pr.diff | tr -d ' ')"
+          if [ "$size" -ge 400000 ]; then
+            if gh api "repos/$GH_REPO/commits/$HEAD/statuses?per_page=100" | node .kit/ci/ai-review/size-stamp.mjs; then
+              echo "size_stamped=true" >> "$GITHUB_OUTPUT"
+              echo "The diff is $size bytes (limit 400000): bot review skipped, a maintainer stamp was accepted."
+              exit 0
+            fi
+            echo "::error::The diff is $size bytes (limit 400000). A partial review would pass what it never read, so a maintainer must stamp this head (commit status kit/review = success) and re-run this job, or add the label by hand. Splitting the PR is the better fix."
+            exit 1
+          fi
+      - name: Review the diff
+        if: env.SKIP_REVIEW != '1' && steps.diff.outputs.size_stamped != 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AI_REVIEW_MODEL: ${{ inputs.model }}
+          CLAUDE_OUTPUT: ${{ runner.temp }}/claude-out.json
+        run: |
+          set -euo pipefail
+          # the diff goes in on stdin as data, the rules are the prompt; no tools: the reviewer reads, it cannot act
+          model=(); [ -n "${AI_REVIEW_MODEL:-}" ] && model=(--model "$AI_REVIEW_MODEL")
+          claude -p "$(cat .kit/ci/ai-review/prompt.md)" "${model[@]}" --output-format json --max-turns 1 --disallowedTools '*' < pr.diff > "$CLAUDE_OUTPUT"
+      - name: Post findings and gate
+        if: env.SKIP_REVIEW != '1' && steps.diff.outputs.size_stamped != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CLAUDE_OUTPUT: ${{ runner.temp }}/claude-out.json
+          FAIL_CLOSED: ${{ inputs.fail-closed }}
+        run: node .kit/ci/ai-review/review.mjs
+      - name: Label the PR as reviewed
+        if: env.SKIP_REVIEW != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR" --add-label ai-review-passed
+
+  fork-gate:
+    name: AI review fork gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    steps:
+      - name: A fork PR needs a maintainer-applied label
+        env:
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+        run: |
+          case " $LABELS " in *" ai-review-passed "*) echo "a maintainer reviewed this fork PR"; exit 0 ;; esac
+          echo "::error::Fork PRs are never reviewed with secrets and never skipped. A maintainer reviews it, then adds the label ai-review-passed."
+          exit 1
