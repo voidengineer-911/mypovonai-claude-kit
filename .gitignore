@@ -1,0 +1,5 @@
+.DS_Store
+# local scratch
+*.kit-backup-*
+*.kit-tmp
+__pycache__/
