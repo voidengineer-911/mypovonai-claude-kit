@@ -14,14 +14,15 @@ Set TypingSpeed 40ms
 
 # --- hidden setup: temp HOME, a demo repo with an origin, the kit on PATH, a neutral prompt ---
 Hide
-Type `export KIT_REPO=$PWD && export HOME=$(mktemp -d) && cd $HOME && export PS1='$ ' && export KIT_PROJECTS_DIR=$HOME/projects KIT_WORKTREE_DIR=$HOME/projects/_wt KIT_STATE_DIR=$HOME/state`
+Type `export KIT_REPO=$PWD && rm -rf /tmp/demo && mkdir -p /tmp/demo && export HOME=/tmp/demo && cd $HOME && export PS1='$ ' && export KIT_PROJECTS_DIR=$HOME/projects KIT_WORKTREE_DIR=$HOME/projects/_wt KIT_STATE_DIR=$HOME/state KIT_DEPS_CACHE=$HOME/.cache/wt-deps`
 Enter
 Type `git config --global user.name demo && git config --global user.email demo@example.com && git config --global init.defaultBranch main`
 Enter
-Type `mkdir -p projects && git init -q --bare origin.git && git clone -q origin.git projects/demo 2>/dev/null && cd projects/demo && echo '{"name":"demo"}' > package.json && echo x > README.md && git add package.json README.md && git commit -qm init && git push -q origin main && cd $HOME`
+Type `mkdir -p projects && git init -q --bare origin.git && git clone -q origin.git projects/demo 2>/dev/null && cd projects/demo && echo '{"name":"demo","version":"1.0.0"}' > package.json && npm install -s --no-audit --no-fund lodash date-fns >/dev/null 2>&1 && echo node_modules > .gitignore && echo x > README.md && git add package.json package-lock.json .gitignore README.md && git commit -qm init && git push -q origin main && cd $HOME`
 Enter
-Type `export PATH="$KIT_REPO/bin:$PATH"`
+Type `export PATH="$KIT_REPO/bin:$PATH" && kit new demo feat/warmup >/dev/null 2>&1`
 Enter
+Sleep 20s
 Type `clear`
 Enter
 Show
@@ -29,10 +30,7 @@ Show
 # --- 1. one worktree per task, in seconds ---
 Type `time kit new demo feat/x`
 Enter
-Sleep 3s
-Type `du -sh projects/_wt/demo__feat-x`
-Enter
-Sleep 2s
+Sleep 5s
 
 # --- 2. an agent-style mistake gets blocked ---
 Type `clear`
