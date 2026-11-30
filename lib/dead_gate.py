@@ -137,7 +137,8 @@ for p in workflows:
             ctx = " ".join(lines[max(0, i - 7):i + 6])
             if GATEWORD.search(ctx):
                 findings.append("never-fails-ci %s:%d continue-on-error: true on what looks like a gate" % (p, i))
-        if re.search(r"(\|\||;)\s*(true|exit\s+0|:)\s*$", c.rstrip()) and GATEWORD.search(c):
+        unquoted = re.sub(r"\"[^\"]*\"|'[^']*'", '""', c)  # a gate word inside a quoted string (a label description) is not a gate
+        if re.search(r"(\|\||;)\s*(true|exit\s+0|:)\s*$", c.rstrip()) and GATEWORD.search(unquoted):
             findings.append("never-fails-ci %s:%d the gate command ends `|| true`/`|| exit 0`: its failure is swallowed" % (p, i))
 
 if findings:
