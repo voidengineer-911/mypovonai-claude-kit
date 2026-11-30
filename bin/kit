@@ -10,6 +10,9 @@
 #   kit stats [--days N]               what the guards blocked (from the denial log)
 #   kit config                         create ~/.claude/kit/kit.conf if missing and print its path
 #   kit --version | kit help
+#
+# Any executable bin/kit-<name> is a command too: `kit <name> ...` runs it. A pack adds a command by dropping a file,
+# without editing this one. The second line of such a file is `# kit-summary: <what it does>`; `kit help` lists them.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/kit-config.sh
@@ -177,6 +180,27 @@ cmd_config() {
   echo "$f"
 }
 
+# kit_extra_commands: one "name<TAB>summary" line per bin/kit-<name> (the dispatcher's extension point)
+kit_extra_commands() {
+  local f n s
+  for f in "$HERE"/kit-*; do
+    [ -f "$f" ] || continue
+    n="${f##*/kit-}"
+    case "$n" in *[!a-z0-9-]*|'') continue ;; esac
+    s="$(sed -n 's/^# kit-summary: *//p' "$f" | head -n 1)"
+    printf '%s\t%s\n' "$n" "${s:-(no summary)}"
+  done
+}
+
+cmd_help() {
+  usage
+  local rows
+  rows="$(kit_extra_commands)"
+  [ -n "$rows" ] || return 0
+  printf '\nmore commands (bin/kit-<name>):\n'
+  printf '%s\n' "$rows" | awk -F'\t' '{printf "  kit %-20s %s\n", $1, $2}'
+}
+
 sub="${1:-help}"; [ "$#" -gt 0 ] && shift
 case "$sub" in
   new)       exec bash "$HERE/new-task-worktree.sh" "$@" ;;
@@ -187,6 +211,11 @@ case "$sub" in
   stats)     cmd_stats "$@" ;;
   config)    cmd_config ;;
   --version|-V|version) echo "kit $KIT_VERSION" ;;
-  help|-h|--help) usage ;;
-  *) echo "kit: unknown command '$sub'" >&2; usage >&2; exit 2 ;;
+  help|-h|--help) cmd_help ;;
+  *)
+    # a name made only of [a-z0-9-] can never escape bin/ (no slash, no dot-dot)
+    case "$sub" in *[!a-z0-9-]*|'') ;; *)
+      if [ -f "$HERE/kit-$sub" ]; then exec bash "$HERE/kit-$sub" "$@"; fi ;;
+    esac
+    echo "kit: unknown command '$sub' (try: kit help)" >&2; exit 2 ;;
 esac
