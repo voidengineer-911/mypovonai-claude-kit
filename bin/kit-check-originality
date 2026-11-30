@@ -2,7 +2,7 @@
 # kit-check-originality - find near-duplicate markdown in a folder: kit check-originality --dir D [options]
 # kit-summary: find near-duplicate markdown (shingle overlap), so one theme stays one file
 #
-# WHY. "One rolled-up file per theme" is a rule nothing enforces by itself. A near-duplicate lesson is worse than a
+# WHY. "One rolled-up file per theme" is a rule nothing checks by itself. A near-duplicate lesson is worse than a
 # missing one: it splits the signal so neither copy gets read, and the index grows without the knowledge growing.
 # The same goes for runbooks and standards documents.
 # The part worth having is ENTITY NEUTRALISATION: swapping a repo, client or product name and little else is exactly

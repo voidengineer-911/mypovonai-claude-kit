@@ -37,7 +37,7 @@ done
 P="$REPO/$FILE"
 if [ "$INIT" = 1 ]; then
   [ -e "$P" ] && { echo "kit check-provenance: $P already exists; not overwriting" >&2; exit 64; }
-  tpl="$HERE/../docs/templates/VENDOR-PROVENANCE.md"
+  tpl="$HERE/../lib/templates/VENDOR-PROVENANCE.md"
   [ -f "$tpl" ] || { echo "kit check-provenance: template not found at $tpl" >&2; exit 64; }
   mkdir -p "$REPO" && cp "$tpl" "$P" && echo "wrote $P (fill it in: the all-zero commit placeholder fails the check on purpose)"
   exit 0
