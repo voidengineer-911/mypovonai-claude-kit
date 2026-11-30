@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# kit-fleet-dep-audit - audit the dependencies of many projects at once: kit fleet-dep-audit --dirs a,b [options]
+# kit-summary: audit every lockfile (npm, pnpm, yarn, bun) under some directories; optional fix paths via OSV
+#
+# WHY. Dependency vulnerabilities are usually caught reactively, per PR, when one project's CI gate happens to run: a
+# single transitive advisory then sits red across several projects at once with no proactive signal. This sweeps every
+# lockfile under --dirs, runs the package manager's own audit (production dependencies, read-only: nothing is installed),
+# and reports the exact advisories, flagging an advisory that hits several lockfiles as FLEET-WIDE (fix once, propagate).
+#
+#   kit fleet-dep-audit --dirs DIR[,DIR...] [--level high] [--fix-paths] [--dry-run]
+#     --dirs       directories to search for lockfiles (repeatable, or comma separated). A directory that holds a
+#                  lockfile itself is one project; otherwise it is searched (node_modules, .git, dist, build, .next
+#                  and _worktrees are never entered).
+#     --level      lowest severity that counts: low | moderate | high (default) | critical. A severity the audit does
+#                  not state is UNKNOWN and always counts: unknown is never rendered as zero.
+#     --fix-paths  for each npm hit, look up the patched version on osv.dev and print an overrides / direct-bump patch
+#                  (printed for a human; nothing is edited). Offline or unreachable = `needs-human`, never a guess.
+#     --dry-run    list the lockfiles that would be audited and exit (also DRY_RUN=1); no audit command runs
+# Audit commands: npm audit --omit=dev | pnpm audit --prod | yarn npm audit (berry) / yarn audit (classic) | bun audit,
+# overridable with KIT_AUDIT_NPM / KIT_AUDIT_PNPM / KIT_AUDIT_YARN / KIT_AUDIT_BUN. An alert goes through $KIT_NOTIFY_CMD.
+# A sweep that audited nothing never reads as clean: finding no lockfiles, or every audit failing, is exit 2.
+# Exit: 0 clean | 1 findings | 2 the sweep itself failed | 64 usage
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/kit-config.sh
+. "$HERE/../lib/kit-config.sh" && kit_config_load
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+LIB="$HERE/../lib"
+DIRS=(); LEVEL=high; FIX=0; DRY="${DRY_RUN:-0}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dirs) IFS=',' read -r -a _d <<< "${2:?--dirs needs a directory}"; DIRS+=("${_d[@]}"); shift 2 ;;
+    --level) LEVEL="${2:?}"; shift 2 ;;
+    --fix-paths) FIX=1; shift ;;
+    --dry-run) DRY=1; shift ;;
+    *) args_unknown "${BASH_SOURCE[0]}" "$1" ;;
+  esac
+done
+[ "${#DIRS[@]}" -gt 0 ] || { echo "kit fleet-dep-audit: --dirs is required" >&2; exit 64; }
+case "$LEVEL" in low|moderate|high|critical) ;; *) echo "kit fleet-dep-audit: --level must be low, moderate, high or critical" >&2; exit 64 ;; esac
+NPM_BIN="${KIT_AUDIT_NPM:-npm}"; PNPM_BIN="${KIT_AUDIT_PNPM:-pnpm}"; YARN_BIN="${KIT_AUDIT_YARN:-yarn}"; BUN_BIN="${KIT_AUDIT_BUN:-bun}"
+mkdir -p "$KIT_STATE_DIR"; LOG="$KIT_STATE_DIR/fleet-dep-audit.log"
+ts() { date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo now; }
+
+# lockfiles: a directory holding one is a project; otherwise search below it
+LOCKS=()
+for d in "${DIRS[@]}"; do
+  [ -d "$d" ] || { echo "kit fleet-dep-audit: no such directory: $d" >&2; exit 64; }
+  while IFS= read -r lf; do [ -n "$lf" ] && LOCKS+=("$lf"); done < <(
+    find "$d" \( -name node_modules -o -name .git -o -name dist -o -name build -o -name .next -o -name _worktrees \) -prune -o \
+      -type f \( -name package-lock.json -o -name pnpm-lock.yaml -o -name yarn.lock -o -name bun.lock -o -name bun.lockb \) -print 2>/dev/null | sort)
+done
+n_locks=${#LOCKS[@]}
+fail_run() { echo "kit fleet-dep-audit: FAILED: $1" >&2; printf '%s [fleet-dep-audit] FAILED %s\n' "$(ts)" "$1" >> "$LOG"; kit_notify "fleet-dep-audit FAILED" "$1" >/dev/null; exit 2; }
+[ "$n_locks" -gt 0 ] || fail_run "found 0 lockfiles under ${DIRS[*]} (wrong directory?): an audit of nothing is not a clean result"
+if [ "$DRY" = 1 ]; then
+  echo "kit fleet-dep-audit: dry run, would audit $n_locks lockfile(s):"
+  printf '  %s\n' "${LOCKS[@]}"
+  exit 0
+fi
+
+n_vuln=0; n_err=0; report=""; errs=""; fixout=""
+for lf in "${LOCKS[@]}"; do
+  dir="$(dirname "$lf")"; slug="$lf"
+  case "$lf" in
+    */pnpm-lock.yaml) kind=pnpm; aj="$(cd "$dir" && "$PNPM_BIN" audit --prod --json 2>/dev/null)" ;;
+    */yarn.lock)
+      kind=yarn
+      if [ -f "$dir/.yarnrc.yml" ]; then aj="$(cd "$dir" && "$YARN_BIN" npm audit --recursive --environment production --json 2>/dev/null)"
+      else aj="$(cd "$dir" && "$YARN_BIN" audit --groups dependencies --json 2>/dev/null)"; fi ;;
+    */bun.lock|*/bun.lockb) kind=bun; aj="$(cd "$dir" && "$BUN_BIN" audit --json 2>/dev/null)" ;;
+    *) kind=npm; aj="$(cd "$dir" && "$NPM_BIN" audit --omit=dev --json 2>/dev/null)" ;;
+  esac
+  summary="$(printf '%s' "$aj" | python3 -I "$LIB/dep_audit.py" summarise "$slug ($kind)" "$LEVEL" 2>/dev/null)" || summary=$'!ERR\tthe summariser failed'
+  case "$summary" in
+    "!ERR"*) n_err=$((n_err+1)); errs="$errs  - $lf: ${summary#*$'\t'}"$'\n' ;;
+    "") ;;
+    *) n_vuln=$((n_vuln+1)); report="$report$summary"$'\n'
+       if [ "$FIX" = 1 ] && [ "$kind" = npm ]; then
+         fixout="$fixout$(printf '%s' "$aj" | python3 -I "$LIB/dep_audit.py" fixpaths "$LEVEL" 2>/dev/null | sed "s#^#$lf: #")"$'\n'
+       fi ;;
+  esac
+done
+printf '%s [fleet-dep-audit] %s lockfiles, %s with >=%s vulns, %s audit errors\n' "$(ts)" "$n_locks" "$n_vuln" "$LEVEL" "$n_err" >> "$LOG"
+# every lockfile failing to audit (registry down, tool missing) is a failed sweep, not a clean one
+[ "$n_err" -lt "$n_locks" ] || fail_run "all $n_locks lockfile audit(s) errored: $(printf '%s' "$errs" | head -2 | tr '\n' ' ')"
+if [ "$n_vuln" -eq 0 ] && [ "$n_err" -eq 0 ]; then
+  echo "kit fleet-dep-audit: OK, $n_locks lockfile(s), none with >=$LEVEL production-dependency vulnerabilities."
+  exit 0
+fi
+echo "kit fleet-dep-audit: $n_vuln/$n_locks lockfile(s) with >=$LEVEL vulnerabilities:"
+printf '%s' "$report" | awk -F'\t' 'NF{printf "  - %s [%s]\n      %s\n",$1,$2,$3}'
+if [ "$n_err" -gt 0 ]; then echo "AUDIT ERRORS ($n_err lockfile(s) not audited):"; printf '%s' "$errs"; fi
+fleet="$(printf '%s' "$report" | awk -F'\t' '{print $3}' | tr '|' '\n' | grep -oE 'GHSA-[a-z0-9-]+' | sort | uniq -c | awk '$1>1{print "  ! "$2" affects "$1" lockfiles"}')"
+if [ -n "$fleet" ]; then echo "FLEET-WIDE advisories (fix once, propagate):"; printf '%s\n' "$fleet"; fi
+if [ -n "$(printf '%s' "$fixout" | tr -d '\n ')" ]; then echo "fix paths (not applied):"; printf '%s' "$fixout" | sed '/^$/d; s/^/  /'; fi
+kit_notify "fleet-dep-audit: $n_vuln lockfile(s) with >=$LEVEL vulns" "$(printf '%s' "$report" | awk -F'\t' 'NF{printf "%s [%s]\n",$1,$2}')" >/dev/null
+[ "$n_vuln" -gt 0 ] && exit 1
+exit 0

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# kit-check-provenance - gate a repo that carries code taken from another repo
+# kit-summary: check VENDOR-PROVENANCE.md (exact upstream commits) and a scrub list over the tracked tree
+#
+# WHY. When a repo carries code copied from elsewhere (a clean-room clone, a vendored library, a one-way sync with
+# scrubbing at the boundary) both halves rot silently: provenance becomes "some commit last spring", and an identifier
+# you scrubbed creeps back in through a copied config. This gate asserts the wiring.
+#
+# Checks:
+#   1. VENDOR-PROVENANCE.md exists (exit 2 when it does not: nobody can say what the code came from).
+#   2. Every manifest row carries a 40-hex upstream commit (a tag or branch is not provenance: both move), and not the
+#      all-zero placeholder of the template.
+#   3. No scrub-list pattern appears anywhere in the tracked tree (case-insensitive substring; `*` is ignored).
+#
+#   kit check-provenance --repo DIR [--file VENDOR-PROVENANCE.md] [--scope SUBDIR]
+#   kit check-provenance --init [--repo DIR]     write the template into DIR (never overwrites)
+#   --scope limits the scrub scan to one subtree. Needed when the vendored code lives INSIDE a larger repo that
+#           legitimately contains the scrubbed terms: the scrub list guards a BOUNDARY, so point it at the thing on
+#           the other side of it.
+# The manifest and the scrub list are tables in the file itself (see the template), so a repo extends the contract
+# without editing this script. An empty manifest or an empty scrub list is a FINDING, never a pass.
+# Exit: 0 clean | 1 a violation | 2 the provenance file is missing | 64 usage
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+REPO="."; FILE="VENDOR-PROVENANCE.md"; SCOPE=""; INIT=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) REPO="${2:?}"; shift 2 ;;
+    --file) FILE="${2:?}"; shift 2 ;;
+    --scope) SCOPE="${2:?--scope needs a repo-relative directory}"; shift 2 ;;
+    --init) INIT=1; shift ;;
+    *) echo "kit check-provenance: unknown argument '$1'" >&2; exit 64 ;;
+  esac
+done
+P="$REPO/$FILE"
+if [ "$INIT" = 1 ]; then
+  [ -e "$P" ] && { echo "kit check-provenance: $P already exists; not overwriting" >&2; exit 64; }
+  tpl="$HERE/../docs/templates/VENDOR-PROVENANCE.md"
+  [ -f "$tpl" ] || { echo "kit check-provenance: template not found at $tpl" >&2; exit 64; }
+  mkdir -p "$REPO" && cp "$tpl" "$P" && echo "wrote $P (fill it in: the all-zero commit placeholder fails the check on purpose)"
+  exit 0
+fi
+if [ ! -f "$P" ]; then
+  echo "kit check-provenance: $P is MISSING. A repo carrying code from elsewhere without a provenance manifest" >&2
+  echo "  cannot be synced safely: nobody can say what it came from. Create it with: kit check-provenance --init" >&2
+  exit 2
+fi
+exec python3 -I "$HERE/../lib/check_provenance.py" "$REPO" "$P" "$SCOPE"
