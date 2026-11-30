@@ -95,7 +95,7 @@ EOF_S
       *) log "main is $mv ($mverdict); not merging #$n this cycle"; return 0 ;;
     esac
     now="$(date +%s)"
-    last="$(sed -n "s/^$n $sha //p" "$GATEFAIL" 2>/dev/null | tail -n 1)"
+    last="$(KN="$n" KS="$sha" awk '$1 == ENVIRON["KN"] && $2 == ENVIRON["KS"] {t = $3} END {if (t != "") print t}' "$GATEFAIL" 2>/dev/null)"
     if [ -n "$last" ] && [ $((now - last)) -lt 600 ]; then log "PR #$n: the gate failed on this head less than 10 min ago; skipping"; continue; fi
     gate_args=("$n" "$sha" --repo "$REPO" --interval 30 --max-wait-min "$MAXWAIT" ${WF_ARGS[@]+"${WF_ARGS[@]}"})
     [ "$DRY" = 1 ] && gate_args+=(--dry-run)

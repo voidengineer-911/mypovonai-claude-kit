@@ -118,7 +118,7 @@ for ROOT in ${roots[@]+"${roots[@]}"}; do
     local tip heads
     tip="$(git -C "$ROOT" rev-parse "$1" 2>/dev/null)" || return 1
     heads="$(cd "$ROOT" && _ut "${KIT_UT_FAST:-30}" "${HYGIENE_GH:-gh}" pr list --head "$1" --state merged --json headRefOid --jq '.[].headRefOid' 2>/dev/null)" || return 1
-    grep -qx "$tip" < <(printf '%s\n' "$heads") && return 0
+    grep -qxF "$tip" < <(printf '%s\n' "$heads") && return 0
     # squash merge whose PR head moved after merge - content-identical to main counts as merged
     local slug; slug="$(git -C "$ROOT" remote get-url origin 2>/dev/null | sed -E 's#.*github.com[:/]##; s#\.git$##')"
     wt_squash_integrated "$ROOT" "$slug" "$1" "origin/$DEF" "$1"
@@ -162,7 +162,7 @@ for ROOT in ${roots[@]+"${roots[@]}"}; do
   while IFS= read -r b; do
     [ -z "$b" ] && continue
     case "$b" in "$DEF"|main|master|preview) continue;; esac
-    grep -qx "$b" < <(printf '%s\n' "$active") && continue
+    grep -qxF "$b" < <(printf '%s\n' "$active") && continue
     if branch_merged "$b"; then
       if [ "$DRY" = 1 ]; then say "delete merged branch: $b"; n_br_deleted=$((n_br_deleted + 1))
       else git -C "$ROOT" branch -D "$b" >/dev/null 2>&1 && { echo "  deleted merged branch: $b"; n_br_deleted=$((n_br_deleted + 1)); }

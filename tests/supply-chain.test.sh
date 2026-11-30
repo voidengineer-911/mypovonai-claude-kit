@@ -53,6 +53,16 @@ out="$(KIT_OSV_FIXTURE_DIR="$T/osv-empty" bash "$FD" --dirs "$T/fleet/p1" --fix-
 assert_contains "$out" '"kind": "needs-human"' "an OSV lookup that fails degrades to needs-human, never a guess or a crash"
 assert_contains "$out" "osv lookup failed" "and says why"
 
+echo "hostile lockfile path (no script injection through sed/awk)"
+HP="$T/fleet2/x#e touch $T/pwned#"; mkdir -p "$HP"; : > "$HP/package-lock.json"; printf '%s' "$npm_hi" > "$HP/audit.out"
+out="$(KIT_OSV_FIXTURE_DIR="$T/osv" bash "$FD" --dirs "$T/fleet2" --fix-paths 2>&1)"
+assert_no_file "$T/pwned" "a path with #e and a command in it executed nothing"
+assert_contains "$out" 'x#e touch' "the hostile path is printed as plain text"
+assert_contains "$out" '"kind": "override"' "and the audit still worked"
+HP2="$T/fleet3/a'b"'\$(touch '"$T"'/pwned2)'; mkdir -p "$HP2"; : > "$HP2/package-lock.json"; printf '%s' "$npm_hi" > "$HP2/audit.out"
+bash "$FD" --dirs "$T/fleet3" --fix-paths >/dev/null 2>&1
+assert_no_file "$T/pwned2" "quotes, backslashes and \$(...) in a path executed nothing"
+
 echo "scan-lockfile"
 SL="$B/kit-scan-lockfile"
 R="$(make_repo lockrepo)"

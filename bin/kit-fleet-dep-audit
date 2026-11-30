@@ -78,7 +78,7 @@ for lf in "${LOCKS[@]}"; do
     "") ;;
     *) n_vuln=$((n_vuln+1)); report="$report$summary"$'\n'
        if [ "$FIX" = 1 ] && [ "$kind" = npm ]; then
-         fixout="$fixout$(printf '%s' "$aj" | python3 -I "$LIB/dep_audit.py" fixpaths "$LEVEL" 2>/dev/null | sed "s#^#$lf: #")"$'\n'
+         fixout="$fixout$(printf '%s' "$aj" | python3 -I "$LIB/dep_audit.py" fixpaths "$LEVEL" 2>/dev/null | LFP="$lf: " awk '{print ENVIRON["LFP"] $0}')"$'\n'
        fi ;;
   esac
 done
