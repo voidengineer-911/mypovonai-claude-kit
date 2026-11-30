@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# kit-gate-guard - keep CI gates alive: kit gate-guard --repo OWNER/NAME [--repo ...] [--owner OWNER ...] [--dry-run]
+# kit-summary: find (and re-enable) CI gate workflows that were silently disabled, never ran, or went stale
+#
+# WHY. A review gate once sat `disabled_manually` for 25 days and nothing noticed: monitors watch for CI FAILURES, not
+# for gates being turned off. A disabled gate is invisible to failure-based monitors; it just stops producing signal.
+# Per repo this:
+#   1. finds any CRITICAL gate workflow that is not `active` (excluding an allowlist of deliberately-disabled ones)
+#      and re-enables it (`gh workflow enable`); with --dry-run it only reports.
+#   2. flags ACTIVE gates that have never run, or have not run in --stale-days, but only after asking whether the gate
+#      COULD have run. A deleted workflow file, a manual-only trigger (workflow_dispatch / workflow_call), or a repo
+#      with no push since the last run are not stale gates. A gate that has NEVER run is the strongest signal.
+#   3. sends ONE digest through $KIT_NOTIFY_CMD (stdout when unset).
+# Fail-open on gh problems of one repo (it is skipped and logged); DRY_RUN=1 / --dry-run changes nothing and sends nothing.
+#
+# options: --repo OWNER/NAME (repeatable)   --owner OWNER (repeatable; every non-archived repo of that owner)
+#          --critical REGEX  display-name regex of gate workflows (default: \bci\b|review|gitleaks|semgrep|audit|test|lint|codeql)
+#          --allow-disabled REGEX  never re-enable these (default: zap)
+#          --not-a-gate REGEX  names that look like a gate but are not (default: reusable)
+#          --stale-days N (21)
+# Log: $KIT_STATE_DIR/gate-guard.log. Exit: 0 ran (findings are reported, not an error) | 2 usage | 3 no repos to guard
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/kit-config.sh
+. "$HERE/../lib/kit-config.sh" && kit_config_load
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+REPOS=""; OWNERS=""; DRY="${DRY_RUN:-0}"; STALE_DAYS="${GATE_STALE_DAYS:-21}"
+CRITICAL='\bci\b|review|gitleaks|semgrep|audit|test|lint|codeql'; ALLOW='zap'; NOTGATE='reusable'
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) REPOS="$REPOS ${2:?}"; shift 2 ;; --owner) OWNERS="$OWNERS ${2:?}"; shift 2 ;;
+    --critical) CRITICAL="${2:?}"; shift 2 ;; --allow-disabled) ALLOW="${2:?}"; shift 2 ;; --not-a-gate) NOTGATE="${2:?}"; shift 2 ;;
+    --stale-days) STALE_DAYS="${2:?}"; shift 2 ;; --dry-run) DRY=1; shift ;;
+    *) args_unknown "${BASH_SOURCE[0]}" "$1" ;;
+  esac
+done
+case "$STALE_DAYS" in ''|*[!0-9]*) echo "kit gate-guard: --stale-days must be a whole number" >&2; exit 2 ;; esac
+mkdir -p "$KIT_STATE_DIR"; LOG="$KIT_STATE_DIR/gate-guard.log"; LEDGER="$KIT_STATE_DIR/gate-guard-deleted.seen"
+ts() { date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo now; }
+log() { printf '%s %s\n' "$(ts)" "$*" >> "$LOG"; }
+command -v gh >/dev/null 2>&1 || { echo "kit gate-guard: gh is required" >&2; exit 2; }
+for o in $OWNERS; do
+  REPOS="$REPOS $(gh repo list "$o" --limit 500 --no-archived --json nameWithOwner -q '.[].nameWithOwner' 2>/dev/null | tr '\n' ' ')"
+done
+[ -n "$(printf '%s' "$REPOS" | tr -d ' ')" ] || { echo "kit gate-guard: no repos (pass --repo OWNER/NAME or --owner OWNER)" >&2; exit 3; }
+
+ACC="$(mktemp "${TMPDIR:-/tmp}/kit-gate-guard.XXXXXX")"; trap 'rm -f "$ACC"' EXIT
+# select <state-filter> reads `gh workflow list --json` on stdin; prints id<TAB>name<TAB>state<TAB>path
+select_gates() {
+  CRIT="$CRITICAL" ALLOWRE="$ALLOW" NOTGATE="$NOTGATE" MODE="$1" python3 -I -c '
+import json, os, re, sys
+crit = re.compile(os.environ["CRIT"], re.I); allow = re.compile(os.environ["ALLOWRE"], re.I)
+notgate = re.compile(os.environ.get("NOTGATE") or r"(?!x)x", re.I)
+try: data = json.load(sys.stdin)
+except Exception: sys.exit(0)
+for w in data:
+    n = w.get("name", ""); s = w.get("state", "")
+    if not crit.search(n) or allow.search(n) or notgate.search(n): continue
+    if (os.environ["MODE"] == "disabled") == (s != "active"):
+        print("%s\t%s\t%s\t%s" % (w.get("id", ""), n, s, w.get("path", "")))
+'
+}
+# age_days <iso>: whole days since a UTC ISO timestamp, or empty
+age_days() { python3 -I -c '
+import sys, time, calendar
+try: print(int((time.time() - calendar.timegm(time.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ"))) // 86400))
+except Exception: pass' "$1"; }
+epoch() { python3 -I -c '
+import sys, calendar, time
+try: print(calendar.timegm(time.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ")))
+except Exception: print(0)' "$1"; }
+
+for repo in $REPOS; do
+  short="${repo##*/}"
+  json="$(gh workflow list -R "$repo" --all --json name,state,id,path 2>/dev/null)" || { log "$repo: workflow list failed"; continue; }
+  [ -n "$json" ] || continue
+
+  # 1. disabled critical gates
+  while IFS=$'\t' read -r wid wname wstate _p; do
+    [ -n "$wid" ] || continue
+    if [ "$DRY" = 1 ]; then act="(dry-run: would re-enable)"
+    elif gh workflow enable "$wid" -R "$repo" >/dev/null 2>&1; then act="-> re-enabled"; else act="-> RE-ENABLE FAILED"; fi
+    log "$repo: gate '$wname' was $wstate $act"
+    printf '%s: "%s" was %s %s\n' "$short" "$wname" "$wstate" "$act" >> "$ACC"
+  done < <(printf '%s' "$json" | select_gates disabled)
+
+  # 2. active gates: never run / stale
+  while IFS=$'\t' read -r _id wname _s wpath; do
+    [ -n "$wname" ] || continue
+    last="$(gh run list -R "$repo" --workflow "$wname" -L 1 --json createdAt -q '.[0].createdAt' 2>/dev/null)"
+    # NEVER-RUN is the strongest staleness signal, not an absence of signal (skipping it would fail open)
+    if [ -z "$last" ]; then
+      log "$repo: gate '$wname' active but has NEVER run"
+      printf '%s: "%s" is enabled but has NEVER RUN: check its `on:` triggers\n' "$short" "$wname" >> "$ACC"
+      continue
+    fi
+    lastEpoch="$(epoch "$last")"; [ "$lastEpoch" -gt 0 ] 2>/dev/null || continue
+    ageDays="$(age_days "$last")"; [ -n "$ageDays" ] || continue
+    [ "$ageDays" -gt "$STALE_DAYS" ] || continue
+    # (a) the workflow file is gone from the default branch: a DELETED gate, not a stale one (GitHub keeps the record)
+    if [ -n "$wpath" ] && ! gh api "repos/$repo/contents/$wpath" >/dev/null 2>&1; then
+      key="$repo|$wname"
+      log "$repo: gate '$wname' is listed active but its file ($wpath) no longer exists"
+      if ! grep -qxF "$key" "$LEDGER" 2>/dev/null; then
+        printf '%s: "%s" is listed active but its workflow FILE IS DELETED (%s): clear the Actions record\n' "$short" "$wname" "$wpath" >> "$ACC"
+        [ "$DRY" = 1 ] || printf '%s\n' "$key" >> "$LEDGER"
+      fi
+      continue
+    fi
+    # (b) no automatic trigger (workflow_dispatch / workflow_call only): recency is meaningless
+    if [ -n "$wpath" ]; then
+      trig="$(gh api "repos/$repo/contents/$wpath" --jq '.content' 2>/dev/null | base64 -d 2>/dev/null | sed -n '/^on:/,/^[a-zA-Z]/p' | sed 's/#.*$//' \
+        | grep -cE '^[[:space:]]*(push|pull_request|schedule|release|issue_comment):' || true)"
+      if [ "${trig:-0}" = "0" ]; then log "$repo: gate '$wname' ${ageDays}d idle but has no automatic trigger: not stale"; continue; fi
+    fi
+    # (c) no push to the default branch since the gate last ran: a quiet repo, not a broken gate
+    pushedAt="$(gh api "repos/$repo/commits/HEAD" --jq '.commit.committer.date' 2>/dev/null)"
+    [ -n "$pushedAt" ] || pushedAt="$(gh api "repos/$repo" --jq '.pushed_at' 2>/dev/null)"
+    pushEpoch="$(epoch "$pushedAt")"
+    if [ "$pushEpoch" -gt 0 ] 2>/dev/null && [ "$pushEpoch" -le "$lastEpoch" ]; then
+      log "$repo: gate '$wname' ${ageDays}d idle but the repo has had no push since: not stale"; continue
+    fi
+    log "$repo: gate '$wname' active but last run ${ageDays}d ago (stale)"
+    printf '%s: "%s" is enabled but has not run in %sd\n' "$short" "$wname" "$ageDays" >> "$ACC"
+  done < <(printf '%s' "$json" | select_gates active)
+done
+
+if [ -s "$ACC" ]; then
+  cat "$ACC"
+  if [ "$DRY" != 1 ]; then
+    kit_notify "gate-guard" "$(printf 'gate-guard found issues:\n'; cat "$ACC")" >/dev/null
+    log "alerted ($(wc -l < "$ACC" | tr -d ' ') item(s))"
+  else
+    log "dry-run: would alert ($(wc -l < "$ACC" | tr -d ' ') item(s)), nothing sent"
+  fi
+else
+  echo "kit gate-guard: all critical gates active and fresh across:$REPOS"
+  log "all critical gates active and fresh across:$REPOS"
+fi
+exit 0

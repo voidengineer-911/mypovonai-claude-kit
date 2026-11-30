@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# kit-changelog-assemble - unreleased changes live as ONE FILE EACH in changelog.d/<slug>.md
+# kit-summary: assemble CHANGELOG.md from one-line fragments so PRs never conflict on it
+#
+# WHY. When every PR appends a bullet to the same lines of CHANGELOG.md, each merge re-conflicts every open PR and
+# each one needs a re-merge just for the changelog. One file per change cannot conflict. CHANGELOG.md's `## Unreleased`
+# section therefore stays EMPTY between releases.
+#
+#   kit changelog-assemble                 print the Unreleased bullets assembled from the fragments
+#   kit changelog-assemble --check         exit 1 unless the Unreleased section is empty and every fragment is valid
+#                                          (CI: a hand-written bullet in CHANGELOG.md fails)
+#   kit changelog-assemble --release vX.Y.Z   fold the fragments into a `## vX.Y.Z` section below an emptied Unreleased
+#                                          and delete them
+# A fragment is changelog.d/<slug>.md ([A-Za-z0-9._-]+), exactly ONE line, starting with "- ". A README.md in that
+# folder is ignored. The repo root is the git top level (override: KIT_CHANGELOG_ROOT).
+# Exit: 0 ok | 1 a violation | 64 usage
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+ROOT="${KIT_CHANGELOG_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+MODE="write"; REL=""
+case "${1:-}" in
+  "") ;;
+  --check) MODE="check" ;;
+  --release)
+    MODE="release"; REL="${2:?usage: kit changelog-assemble --release vX.Y.Z}"
+    [[ "$REL" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "kit changelog-assemble: release must look like v1.2.3" >&2; exit 64; } ;;
+  *) echo "usage: kit changelog-assemble [--check | --release vX.Y.Z]" >&2; exit 64 ;;
+esac
+exec python3 -I "$HERE/../lib/changelog_assemble.py" "$ROOT" "$MODE" "$REL"

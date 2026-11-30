@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# kit-drain - the durable merge loop for ONE repo: merge every green PR, one at a time, through the merge gate
+# kit-summary: merge green, mergeable PRs of one repo through merge-gate (stop file, single instance, main must be green)
+#
+#   kit drain --repo OWNER/NAME [--dir CHECKOUT] [--hold-risky] [--name N] [--interval S] [--max-wait-min M]
+#             [--main-workflow CI|none] [--max-ahead 3] [--once] [--dry-run] [PR_NUMBER ...]
+#
+# Every cycle: list the open PRs, log one `PR #n <sha> <state>` line each (state: ready | draft | hold | conflict |
+# nochecks | pending | red | held), and merge each ready PR, oldest first, through `kit merge-gate` (head pinned, three
+# consecutive polls, explicit required checks: never `gh pr merge` directly).
+#   --dir            checkout of the repo (its .github/workflows give the gate its required checks); default: the cwd's repo
+#   --hold-risky     a PR labelled `risky-path` waits until it also carries `ai-review-passed`
+#   --main-workflow  the repo's push-CI workflow on main (default CI; `none` turns the main checks off). MAIN GATE: nothing
+#                    merges unless the newest main run is a completed success (a red or still-running main stops the cycle),
+#                    and at most --max-ahead merges (default 3) sit on top of the last green main commit. Unreadable = not
+#                    green (fail closed). Main is re-read before EVERY gate call.
+#   --once           one cycle, then exit (tests, manual runs)
+#   PR_NUMBER        optional, repeatable: restrict the drain to these PRs (one whole number per argument; a single
+#                    argument holding whitespace is exit 2: a loop once received its list as ONE quoted string, skipped
+#                    everything and exited 0). An explicit list none of which is open on the first cycle is exit 4.
+# Safety:
+#   - one instance per repo (lock drain-<name>); a second copy exits at once.
+#   - stops when $KIT_STATE_DIR/drain/<name>.stop or $KIT_STATE_DIR/drain.stop exists.
+#   - a PR whose gate failed is not retried on the same head for 10 minutes.
+#   - never refreshes a branch (no update-branch, no rebase): a refresh restarts CI on every PR.
+# DRY_RUN=1 or --dry-run runs the gate with --dry-run: nothing is merged.
+# Exit: 0 normally / when stopped | 2 usage | 4 explicit PR list with none open
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/kit-config.sh
+. "$HERE/../lib/kit-config.sh" && kit_config_load
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+# shellcheck source=../lib/single-instance.sh
+. "$HERE/../lib/single-instance.sh"
+LIB="$HERE/../lib"
+REPO=""; DIR=""; HOLD=0; NAME=""; INTERVAL=60; MAXWAIT=20; ONCE=0; MAIN_WF="CI"; MAX_AHEAD=3; PRLIST=(); EXPLICIT=0; DRY="${DRY_RUN:-0}"; GATE="${KIT_DRAIN_GATE:-$HERE/kit-merge-gate}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo) REPO="${2:?}"; shift ;; --dir) DIR="${2:?}"; shift ;; --hold-risky) HOLD=1 ;; --name) NAME="${2:?}"; shift ;;
+    --interval) INTERVAL="${2:?}"; shift ;; --max-wait-min) MAXWAIT="${2:?}"; shift ;; --once) ONCE=1 ;; --dry-run) DRY=1 ;;
+    --main-workflow) MAIN_WF="${2:?}"; shift ;; --max-ahead) MAX_AHEAD="${2:?}"; shift ;;
+    -*) args_unknown "${BASH_SOURCE[0]}" "$1" ;;
+    *) EXPLICIT=1
+       case "$1" in ''|*[!0-9]*) echo "kit drain: PR arguments must be whole numbers, one per argument (got '$1')" >&2; exit 2 ;; esac
+       PRLIST+=("$1") ;;
+  esac
+  shift
+done
+case "$REPO" in */*) ;; *) echo "kit drain: --repo OWNER/NAME is required" >&2; exit 2 ;; esac
+for v in "$INTERVAL" "$MAXWAIT" "$MAX_AHEAD"; do case "$v" in ''|*[!0-9]*) echo "kit drain: --interval/--max-wait-min/--max-ahead must be whole numbers" >&2; exit 2 ;; esac; done
+command -v gh >/dev/null 2>&1 || { echo "kit drain: gh is required" >&2; exit 2; }
+[ -n "$NAME" ] || NAME="${REPO##*/}"
+case "$NAME" in *[!A-Za-z0-9._-]*|'') echo "kit drain: --name may hold only letters, digits . _ -" >&2; exit 2 ;; esac
+SD="$KIT_STATE_DIR/drain"; mkdir -p "$SD" || exit 2
+GATEFAIL="$SD/$NAME.gatefail"; AHEAD_FILE="$SD/$NAME.ahead"
+WF_ARGS=(); [ -n "$DIR" ] && WF_ARGS=(--workflows "$DIR/.github/workflows")
+log() { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*"; }
+single_instance "drain-$NAME"
+ONLY=""; if [ "$EXPLICIT" = 1 ]; then ONLY="$(IFS=,; echo "${PRLIST[*]}")"; fi
+only_args=(); [ -n "$ONLY" ] && only_args=(--only "$ONLY")
+hold_args=(); [ "$HOLD" = 1 ] && hold_args=(--hold-risky)
+
+stopped() { [ -e "$SD/$NAME.stop" ] || [ -e "$KIT_STATE_DIR/drain.stop" ]; }
+
+# main verdict; prints "<verdict> <sha9> <run-id>". The "ahead" count (merges since the last green main) is reset when main moves.
+main_state() {
+  local ahead=0 j v
+  [ "$MAIN_WF" = none ] && { echo "green - -"; return 0; }
+  [ -f "$AHEAD_FILE" ] && ahead="$(cat "$AHEAD_FILE" 2>/dev/null)"
+  case "$ahead" in ''|*[!0-9]*) ahead=0 ;; esac
+  j="$(gh run list --repo "$REPO" --branch main --workflow "$MAIN_WF" --limit 5 --json databaseId,status,conclusion,headSha 2>/dev/null)" || { echo "unknown - -"; return 0; }
+  v="$(printf '%s' "$j" | python3 -I "$LIB/drain_eligible.py" main --max-ahead "$MAX_AHEAD" --ahead "$ahead" 2>/dev/null)" || v="unknown - -"
+  printf '%s\n' "$v"
+}
+
+cycle() {
+  local prs states n sha st mv mverdict rc now last a gate_args
+  prs="$(gh pr list --repo "$REPO" --state open --limit 100 --json number,mergeable,statusCheckRollup,isDraft,labels,headRefOid 2>/dev/null)" || { log "could not list PRs (gh failed); skipping this cycle"; return 0; }
+  states="$(printf '%s' "$prs" | python3 -I "$LIB/drain_eligible.py" states ${only_args[@]+"${only_args[@]}"} ${hold_args[@]+"${hold_args[@]}"} 2>/dev/null)" || { log "could not read the PR list; skipping this cycle"; return 0; }
+  log "considering $(printf '%s' "$states" | grep -c . | tr -d ' ') PRs"
+  [ -z "$states" ] && return 0
+  while read -r n sha st; do
+    [ -n "$n" ] || continue
+    log "PR #$n ${sha:0:9} $st"
+  done <<EOF_S
+$states
+EOF_S
+  while read -r n sha st; do
+    [ -n "$n" ] && [ "$st" = ready ] || continue
+    stopped && { log "stop file present; ending the cycle"; return 0; }
+    mverdict="$(main_state)"; mv="${mverdict%% *}"
+    case "$mv" in
+      green) ;;
+      *) log "main is $mv ($mverdict); not merging #$n this cycle"; return 0 ;;
+    esac
+    now="$(date +%s)"
+    last="$(sed -n "s/^$n $sha //p" "$GATEFAIL" 2>/dev/null | tail -n 1)"
+    if [ -n "$last" ] && [ $((now - last)) -lt 600 ]; then log "PR #$n: the gate failed on this head less than 10 min ago; skipping"; continue; fi
+    gate_args=("$n" "$sha" --repo "$REPO" --interval 30 --max-wait-min "$MAXWAIT" ${WF_ARGS[@]+"${WF_ARGS[@]}"})
+    [ "$DRY" = 1 ] && gate_args+=(--dry-run)
+    rc=0; bash "$GATE" "${gate_args[@]}" || rc=$?
+    if [ "$rc" = 0 ]; then
+      log "PR #$n: merge-gate passed ($([ "$DRY" = 1 ] && echo dry-run || echo merged))"
+      [ "$DRY" = 1 ] || { a=0; [ -f "$AHEAD_FILE" ] && a="$(cat "$AHEAD_FILE")"; case "$a" in ''|*[!0-9]*) a=0 ;; esac; echo $((a + 1)) > "$AHEAD_FILE"; }
+    else
+      log "PR #$n: merge-gate exit $rc"
+      echo "$n $sha $now" >> "$GATEFAIL"
+    fi
+  done <<EOF_R
+$states
+EOF_R
+  return 0
+}
+
+first=1
+while :; do
+  if stopped; then log "stop file present; exiting"; exit 0; fi
+  # the ahead counter is per last-green-main; a new green main commit resets it
+  mv0="$(main_state)"; msha="$(printf '%s' "$mv0" | awk '{print $2}')"
+  if [ "$msha" != "-" ] && [ "$(cat "$SD/$NAME.mainsha" 2>/dev/null)" != "$msha" ]; then echo "$msha" > "$SD/$NAME.mainsha"; echo 0 > "$AHEAD_FILE"; fi
+  if [ "$first" = 1 ] && [ "$EXPLICIT" = 1 ]; then
+    openn="$(gh pr list --repo "$REPO" --state open --limit 100 --json number 2>/dev/null | python3 -I -c 'import json,sys
+try: print(" ".join(str(p["number"]) for p in json.load(sys.stdin)))
+except Exception: pass')"
+    any=0; for p in "${PRLIST[@]}"; do case " $openn " in *" $p "*) any=1 ;; esac; done
+    [ "$any" = 1 ] || { log "none of the requested PRs (${PRLIST[*]}) is open"; exit 4; }
+  fi
+  first=0
+  cycle
+  [ "$ONCE" = 1 ] && exit 0
+  sleep "$INTERVAL"
+done

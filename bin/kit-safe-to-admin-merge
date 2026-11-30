@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# kit-safe-to-admin-merge - may this PR be merged past a failing check? kit safe-to-admin-merge <owner/repo> <pr>
+# kit-summary: refuse an admin-merge past a failing or never-run SECURITY check
+#
+# Call it before ANY `gh pr merge --admin` (or a merge that bypasses a failing check). It reads the PR's failing
+# checks and refuses when a SECURITY check is among them: a secret / SAST / vulnerability scan is never bypassed, it
+# needs a real fix.
+#   exit 0  no failing checks; merge normally, no admin needed
+#   exit 1  a SECURITY check failed or never ran: DO NOT admin-merge (gitleaks, semgrep, codeql, secret, sast, audit...)
+#   exit 2  only non-security checks failed (infra, a flake): admin-merge ONLY with an explicit human OK
+#   exit 64 usage
+# `cancelled`, `timed_out`, `stale`, `action_required` and `startup_failure` are not failures, but they are not passes
+# either; an all-cancelled run is NOT green. And a REQUIRED check that never ran is not a pass: `gh run list` only
+# reports runs that executed, so with Actions blocked (every run dies at infra level, or never starts) the failure list
+# is EMPTY, and an empty run history is a FINDING, not a skip. Required checks are read from branch protection;
+# an unprotected branch has none, and then the run list is the only gate.
+# KIT_SECURITY_CHECK_REGEX overrides the pattern that marks a check as a security check.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+slug="${1:-}"; num="${2:-}"
+case "$slug" in */*) ;; *) echo "usage: kit safe-to-admin-merge <owner/repo> <pr-number>" >&2; exit 64 ;; esac
+case "$num" in ''|*[!0-9]*) echo "usage: kit safe-to-admin-merge <owner/repo> <pr-number>" >&2; exit 64 ;; esac
+SECURITY="${KIT_SECURITY_CHECK_REGEX:-gitleaks|semgrep|secret|leaked|security|sast|zap|trufflehog|codeql|vuln|audit}"
+
+br="$(gh pr view "$num" --repo "$slug" --json headRefName --jq .headRefName 2>/dev/null)"
+fails="$(gh run list --repo "$slug" --branch "$br" --limit 15 --json name,conclusion \
+  --jq '.[] | select(.conclusion=="failure" or .conclusion=="cancelled" or .conclusion=="timed_out" or .conclusion=="stale" or .conclusion=="action_required" or .conclusion=="startup_failure") | .name' 2>/dev/null | sort -u)"
+
+base_ref="$(gh pr view "$num" --repo "$slug" --json baseRefName --jq .baseRefName 2>/dev/null)"
+# on an unprotected branch `gh api` writes its 404 body to STDOUT and exits non-zero: guard on the exit status
+if required="$(gh api "repos/$slug/branches/$base_ref/protection" --jq '.required_status_checks.contexts[]?' 2>/dev/null)"; then
+  required="$(printf '%s' "$required" | sort -u)"
+else
+  required=""
+fi
+if [ -n "$required" ]; then
+  passed="$(gh pr view "$num" --repo "$slug" --json statusCheckRollup \
+    --jq '.statusCheckRollup[]? | select(.conclusion=="SUCCESS") | .name' 2>/dev/null | sort -u)"
+  neverran=""
+  while IFS= read -r ctx; do
+    [ -n "$ctx" ] || continue
+    printf '%s\n' "$passed" | grep -Fqx "$ctx" || neverran="${neverran}${ctx}"$'\n'
+  done <<EOF_REQ
+$required
+EOF_REQ
+  neverran="$(printf '%s' "$neverran" | sed '/^$/d')"
+  if [ -n "$neverran" ]; then
+    sec_nr="$(printf '%s\n' "$neverran" | grep -iE "$SECURITY" || true)"
+    if [ -n "$sec_nr" ]; then
+      echo "[safe-merge] REFUSE: required SECURITY check(s) have NOT PASSED on $slug#$num:"
+      printf '%s\n' "$sec_nr" | sed 's/^/   - /; s/$/ (never ran or still pending)/'
+      echo "   These are not green, they are UNRUN. Never admin-merge past a security scan on the strength of an"
+      echo "   empty run history. Get the check running, or take an explicit, recorded human decision."
+      exit 1
+    fi
+    echo "[safe-merge] WARNING: required non-security check(s) have NOT PASSED on $slug#$num:"
+    printf '%s\n' "$neverran" | sed 's/^/   - /; s/$/ (never ran or still pending)/'
+    echo "   admin-merge ONLY with explicit human approval."
+    exit 2
+  fi
+fi
+
+if [ -z "$fails" ]; then
+  echo "[safe-merge] OK: no failing checks on $slug#$num."
+  exit 0
+fi
+sec="$(printf '%s\n' "$fails" | grep -iE "$SECURITY" || true)"
+if [ -n "$sec" ]; then
+  echo "[safe-merge] REFUSE: SECURITY check(s) FAILING on $slug#$num:"
+  printf '%s\n' "$sec" | sed 's/^/   - /'
+  echo "   Never admin-merge past a security scan. Fix the finding (or allowlist a verified false positive), then merge."
+  exit 1
+fi
+echo "[safe-merge] WARNING: non-security failure(s) on $slug#$num (infra or flake):"
+printf '%s\n' "$fails" | sed 's/^/   - /'
+echo "   admin-merge is allowed ONLY with explicit human approval. Confirm the failure is unrelated to the change first."
+exit 2
