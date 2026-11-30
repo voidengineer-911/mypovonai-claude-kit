@@ -81,6 +81,7 @@ PY
 fi
 
 for link in "$CLAUDE_DIR"/skills/*; do
+  if [ -d "$link" ] && [ ! -L "$link" ] && [ -f "$link/.kit-copy" ]; then rm -rf "$link"; echo "removed skill copy: $(basename "$link")"; continue; fi
   [ -L "$link" ] || continue
   case "$(readlink "$link")" in "$DEST"/skills/*) rm -f "$link"; echo "unlinked skill: $(basename "$link")" ;; esac
 done

@@ -197,7 +197,13 @@ elif probe_clone; then
   CP_R=(cp -R --reflink=always); CP_MODE="reflink clone"
 else
   CP_R=(cp -R); CP_MODE="plain copy"
-  log "NOTE: $RCACHE and $WT are not on a reflink-capable filesystem on the same volume (btrfs, xfs with reflink, zfs 2.2+): using full copies. Install time is saved, disk is not."
+  # shellcheck source=../lib/platform.sh
+  . "$HERE/../lib/platform.sh" 2>/dev/null || true
+  if command -v kit_is_windows >/dev/null 2>&1 && kit_is_windows; then
+    log "NOTE: $(kit_clone_note "$WT"). Using cp -R."
+  else
+    log "NOTE: $RCACHE and $WT are not on a reflink-capable filesystem on the same volume (btrfs, xfs with reflink, zfs 2.2+): using full copies. Install time is saved, disk is not."
+  fi
 fi
 
 clone_in() {   # clone cached tree into $WT

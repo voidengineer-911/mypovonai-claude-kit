@@ -1,0 +1,4 @@
+# every shell script and json must keep LF endings, also on Windows checkouts (a CRLF shebang line breaks bash)
+* text=auto eol=lf
+*.gif binary
+*.png binary

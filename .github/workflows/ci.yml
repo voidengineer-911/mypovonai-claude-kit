@@ -13,9 +13,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Tools (macOS)
@@ -24,8 +27,21 @@ jobs:
       - name: Tools (Linux)
         if: runner.os == 'Linux'
         run: command -v shellcheck >/dev/null || sudo apt-get install -y shellcheck
+      - name: Tools (Windows, Git Bash)
+        if: runner.os == 'Windows'
+        run: |
+          git config --global core.autocrlf false
+          # Git Bash: make sure `python3` runs (the kit's shim covers a Store stub, this covers a missing one)
+          python3 -c 'import sys' 2>/dev/null || { p="$(command -v python)"; cp "$p" "$(dirname "$p")/python3.exe"; }
+          python3 --version; bash --version | head -1; command -v jq node || true
       - name: shellcheck
-        run: shellcheck -x -S warning install.sh uninstall.sh bin/*.sh bin/kit lib/*.sh hooks/*.sh tests/*.sh
+        if: runner.os != 'Windows'
+        run: shellcheck -x -S warning install.sh uninstall.sh bin/*.sh bin/kit bin/kit-* lib/*.sh hooks/*.sh tests/*.sh
+      - name: Self-checks (the kit's own gates on itself)
+        if: runner.os != 'Windows'
+        run: |
+          bash bin/kit-pin-actions --check --repo .
+          bash bin/kit-dead-gate-detect --dir . --settings hooks/hooks.json --ignore "powershell lsof shasum jq"   # optional tools: the kit falls back when they are absent
       - name: tests
         run: bash tests/run.sh
   plugin:

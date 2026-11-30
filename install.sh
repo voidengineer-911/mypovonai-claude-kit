@@ -30,7 +30,7 @@ run() { if [ "$DRY" = 1 ]; then say "  (dry-run) $*"; else "$@"; fi; }
 command -v python3 >/dev/null 2>&1 || { echo "install.sh: python3 is required (the hooks and the settings merge use it)" >&2; exit 1; }
 command -v git >/dev/null 2>&1 || { echo "install.sh: git is required" >&2; exit 1; }
 for d in bin lib hooks skills; do [ -d "$SRC/$d" ] || { echo "install.sh: $SRC/$d missing; run from a full checkout" >&2; exit 1; }; done
-[ "$(uname -s)" = Darwin ] || say "note: the dependency clone needs macOS/APFS; elsewhere wt-deps.sh falls back to a plain install."
+case "$(uname -s)" in Darwin) ;; *) say "note: dependency clones are copy-on-write on macOS (APFS) and on btrfs/xfs/zfs; elsewhere (and on Windows NTFS) wt-deps.sh copies. On Windows use a Dev Drive (ReFS). See docs/windows.md." ;; esac
 
 # 1. copy ----------------------------------------------------------------------------------------------------------
 say "installing to $DEST"
@@ -41,7 +41,7 @@ for d in bin lib hooks skills; do
 done
 if [ -f "$DEST/kit.conf" ]; then say "  kept your existing $DEST/kit.conf"; else run cp "$SRC/kit.conf" "$DEST/kit.conf"; fi
 if [ "$DRY" != 1 ]; then
-  find "$DEST/bin" "$DEST/hooks" -type f \( -name '*.sh' -o -name kit \) -exec chmod +x {} +
+  find "$DEST/bin" "$DEST/hooks" -type f \( -name '*.sh' -o -name kit -o -name 'kit-*' \) -exec chmod +x {} +
   mkdir -p "$DEST/state"
 fi
 
@@ -137,6 +137,13 @@ run mkdir -p "$CLAUDE_DIR/skills"
 for s in "$SRC"/skills/*/; do
   name="$(basename "$s")"
   link="$CLAUDE_DIR/skills/$name"
+  # Git Bash cannot make real symlinks without developer mode (`ln -s` makes a copy or a shortcut): copy the skill and
+  # leave a marker, so a re-install refreshes it and uninstall removes only what is ours. KIT_COPY_SKILLS=1 forces this anywhere.
+  if [ "${KIT_COPY_SKILLS:-0}" = 1 ] || case "${OSTYPE:-}" in msys*|cygwin*|win32*) true ;; *) false ;; esac; then
+    if [ -d "$link" ] && [ -f "$link/.kit-copy" ]; then run rm -rf "$link"; elif [ -e "$link" ] || [ -L "$link" ]; then say "  $name: SKIPPED, $link already exists and is not this kit's"; continue; fi
+    run cp -R "$DEST/skills/$name" "$link"; [ "$DRY" = 1 ] || : > "$link/.kit-copy"
+    say "  $name: copied"; continue
+  fi
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$DEST/skills/$name" ]; then say "  $name: already linked"; continue; fi
   if [ -e "$link" ] || [ -L "$link" ]; then say "  $name: SKIPPED, $link already exists and is not this kit's"; continue; fi
   run ln -s "$DEST/skills/$name" "$link"
