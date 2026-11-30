@@ -51,6 +51,14 @@ assert_contains "$(lf)" "label-fresh: absent" "no label = absent"
 assert_exit 2 "bad input is a usage error" env GH_REPO=o/r node "$AR/label-fresh.mjs"
 fi
 
+echo "ai-review workflow: a fork PR's label from an OLDER head is rejected"
+WFY="$ROOT/.github/workflows/ai-review.yml"; fg="$(sed -n '/^  fork-gate:/,$p' "$WFY")"
+assert_contains "$fg" "label-fresh.mjs" "the fork gate checks the label is newer than the current head"
+assert_contains "$fg" "--remove-label ai-review-passed" "a push-like event strips the label on a fork PR"
+assert_contains "$fg" '"$ACTION" != "labeled"' "only a fresh labeled event can pass; synchronize always fails"
+case "$fg" in *"LABELS"*"case"*) bad "the fork gate still accepts any existing label" ;; *) ok "the old accept-any-label check is gone" ;; esac
+assert_contains "$(sed -n '1,/^jobs:/p' "$WFY")" "pull-requests: write" "the workflow can edit labels"
+
 echo "review.mjs (gate on the model's findings; review-only)"
 OUT="$T/claude-out.json"
 rv() { # <FAIL_CLOSED> ; reads $OUT ; prints exit code

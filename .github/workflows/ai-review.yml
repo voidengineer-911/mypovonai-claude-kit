@@ -210,10 +210,31 @@ jobs:
     timeout-minutes: 5
     if: github.event.pull_request.head.repo.full_name != github.repository
     steps:
-      - name: A fork PR needs a maintainer-applied label
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: voidengineer-911/mypovonai-claude-kit
+          ref: ${{ inputs.kit-ref }}
+          path: .kit
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - name: A fork PR needs a label applied AFTER its current head
         env:
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ' ') }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ACTION: ${{ github.event.action }}
         run: |
-          case " $LABELS " in *" ai-review-passed "*) echo "a maintainer reviewed this fork PR"; exit 0 ;; esac
-          echo "::error::Fork PRs are never reviewed with secrets and never skipped. A maintainer reviews it, then adds the label ai-review-passed."
-          exit 1
+          set -euo pipefail
+          # every push-like event strips the label: an approval of an OLDER head must never cover new commits
+          if [ "$ACTION" != "labeled" ]; then
+            gh pr edit "$PR" --remove-label ai-review-passed 2>/dev/null || true
+            echo "::error::Fork PRs are never reviewed with secrets and never skipped. A maintainer reviews the CURRENT head, then adds the label ai-review-passed."
+            exit 1
+          fi
+          # the label only counts when it was applied after the head commit (label-fresh.mjs); anything else is rejected
+          node .kit/ci/ai-review/label-fresh.mjs || { echo "::error::The label is missing or older than the current head: re-review the new commits and re-apply it."; exit 1; }
