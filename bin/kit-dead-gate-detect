@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# kit-dead-gate-detect - find gates and hooks that can never fail or are not wired: kit dead-gate-detect [options]
+# kit-summary: find gates/hooks that can never fail or were never wired (silent fail-open checks)
+#
+# WHY. A gate that stops working does not fail, it goes quiet, and quiet reads exactly like healthy. Four shapes:
+#   guard-missing-tool   `command -v tool || exit 0` style: the check skips the day the tool is uninstalled
+#   unwired-hook         a script declares `# claude-hook: <Event>` but no settings/hooks json registers it
+#   never-blocks         a PreToolUse hook script with no `exit 2` anywhere: it cannot deny anything
+#   never-fails-ci       a CI step that looks like a gate (test, lint, audit, scan...) but ends `|| true`, `|| exit 0`,
+#                        or carries `continue-on-error: true`
+# A hook declares itself with a marker line:  # claude-hook: PreToolUse   (or SessionStart, PostToolUse, ...)
+#
+#   kit dead-gate-detect [--dir DIR]... [--settings FILE]... [--ignore "tool tool"]
+#     --dir       tree to scan for scripts and workflows (default: the current directory; repeatable)
+#     --settings  settings.json / hooks.json that register hooks (default: ~/.claude/settings.json and <dir>/hooks/hooks.json when present)
+#     --ignore    tools that are SUPPOSED to be absent on some machines (also KIT_DEAD_GATE_IGNORE)
+# Read-only. Exit: 0 nothing found | 1 findings | 2 nothing to scan (never a pass) | 64 usage
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+dirs=(); sets=(); ignore="${KIT_DEAD_GATE_IGNORE:-}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir) dirs+=("${2:?--dir needs a path}"); shift 2 ;;
+    --settings) sets+=("${2:?--settings needs a file}"); shift 2 ;;
+    --ignore) ignore="${ignore} ${2:?}"; shift 2 ;;
+    *) args_unknown "${BASH_SOURCE[0]}" "$1" ;;
+  esac
+done
+[ "${#dirs[@]}" -gt 0 ] || dirs=(.)
+if [ "${#sets[@]}" -eq 0 ]; then
+  [ -f "$HOME/.claude/settings.json" ] && sets+=("$HOME/.claude/settings.json")
+  for d in "${dirs[@]}"; do [ -f "$d/hooks/hooks.json" ] && sets+=("$d/hooks/hooks.json"); done
+fi
+IGNORE="$ignore" exec python3 -I "$HERE/../lib/dead_gate.py" "${#dirs[@]}" "${dirs[@]}" "${sets[@]+"${sets[@]}"}"

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# kit-pin-actions - every GitHub Action reference must be a commit SHA: kit pin-actions [--check | --fix] [--repo DIR]
+# kit-summary: pin GitHub Actions to commit SHAs (--check is the CI gate, --fix rewrites)
+#
+# WHY. A mutable tag (`actions/checkout@v4`) is a pointer the action's owner can repoint at any time. When they do,
+# their new code runs inside your CI with your secrets, with no diff on your side and no review. A 40-hex SHA cannot
+# be repointed. Pinning is cheap (a handful of distinct refs per project); not doing it is the expensive part.
+#
+# Two things this deliberately does NOT do:
+#   - It never "leaves it as-is and exits 0" when a ref cannot be resolved. An unresolvable ref exits 2 and names the
+#     ref. A pinning tool that silently skips reports success over the thing it missed.
+#   - --check rewrites nothing. A gate that mutates the tree it is judging cannot be trusted to have judged the
+#     committed state.
+#
+#   kit pin-actions --check [--repo DIR]   gate (the default): exit 1 if any ref is mutable
+#   kit pin-actions --fix   [--repo DIR]   rewrite `uses: o/r@tag` to `uses: o/r@<sha> # tag` (needs `gh`)
+#   --include-nested   also sweep <repo>/**/.github/workflows (templates and fixtures)
+# Paths listed in <repo>/.pin-actions-ignore (one glob per line) are skipped: deliberately-unpinned fixtures.
+# Local actions (./path) and docker:// refs have no upstream commit and are never flagged.
+# Exit: 0 ok | 1 --check found mutable refs | 2 a ref could not be resolved | 64 usage
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+FIX=0; REPO="."; NESTED=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check) FIX=0; shift ;;
+    --fix)   FIX=1; shift ;;
+    --repo)  REPO="${2:?--repo needs a path}"; shift 2 ;;
+    --include-nested) NESTED=1; shift ;;
+    *) echo "kit pin-actions: unknown argument '$1' (try --help)" >&2; exit 64 ;;
+  esac
+done
+[ -d "$REPO" ] || { echo "kit pin-actions: no such directory: $REPO" >&2; exit 64; }
+FIX="$FIX" NESTED="$NESTED" exec python3 -I "$HERE/../lib/pin_actions.py" "$REPO"

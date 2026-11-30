@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# kit-host-lock - run a HEAVY command (a full test suite) while holding a host-wide lock: kit host-lock <command...>
+# kit-summary: one heavy test suite at a time on this machine (queues, never skips)
+#
+# WHY. Several agents pushed in parallel and every pre-push ran the whole suite at once (measured: 100+ concurrent
+# test processes on a 16 GB machine beside the CI runners): swap full, load 30+, runners wedged on I/O. The gate is
+# never skipped; it QUEUES behind whoever holds the lock.
+#
+# The lock is a directory (mkdir is atomic on macOS, Linux and Git Bash) holding the owner's pid, so no lockf/flock is
+# needed, and a dead owner never wedges the queue: a lock whose pid is gone is reclaimed.
+# RE-ENTRANT: the holder exports KIT_HOST_LOCK_HELD=<lockdir> to its child; a nested `kit host-lock` verifies the lock
+# really is held by a live process (a stale marker inherited by a long-lived shell must not bypass the queue) and runs
+# the command directly. Without that a pre-push hook taking the same lock as its parent would wait on itself.
+#
+# usage: kit host-lock <command...>     env: KIT_HOST_LOCK_DIR (default $KIT_STATE_DIR/locks/heavy-test.lock), KIT_HOST_LOCK_MAX_WAIT_S (3600)
+# exit: the command's status | 64 usage | 75 timed out waiting (never runs unlocked, never skips)
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/kit-config.sh
+. "$HERE/../lib/kit-config.sh" && kit_config_load
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+[ "$#" -gt 0 ] || { echo "kit host-lock: no command (usage: kit host-lock <command...>)" >&2; exit 64; }
+lock="${KIT_HOST_LOCK_DIR:-$KIT_STATE_DIR/locks/heavy-test.lock}"
+max="${KIT_HOST_LOCK_MAX_WAIT_S:-3600}"
+mkdir -p "$(dirname "$lock")" || exit 75
+
+holder_alive() { local p; p="$(cat "$lock/pid" 2>/dev/null)"; [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+
+# already inside a holder? the marker only counts while the lock is genuinely held by a live process
+if [ "${KIT_HOST_LOCK_HELD:-}" = "$lock" ] && holder_alive; then exec "$@"; fi
+
+try_acquire() {
+  if mkdir "$lock" 2>/dev/null; then printf '%s\n' "$$" > "$lock/pid"; printf '%s %s\n' "$(date +%FT%T)" "$*" > "$lock/owner" 2>/dev/null; return 0; fi
+  if holder_alive; then return 1; fi
+  # a pid-less lock younger than a minute: its winner is between mkdir and writing the pid
+  if [ ! -s "$lock/pid" ] && [ -z "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then return 1; fi
+  # dead owner: reclaim atomically (rename-then-remove so two reclaimers cannot both win)
+  if mv "$lock" "$lock.dead.$$" 2>/dev/null; then rm -rf "$lock.dead.$$"; fi
+  mkdir "$lock" 2>/dev/null && { printf '%s\n' "$$" > "$lock/pid"; printf '%s %s\n' "$(date +%FT%T)" "$*" > "$lock/owner" 2>/dev/null; return 0; }
+  return 1
+}
+
+waited=0; announced=0
+until try_acquire "$@"; do
+  if [ "$announced" = 0 ]; then
+    echo "-> kit host-lock: another heavy run holds $lock; this one queues (never skipped)." >&2
+    [ -r "$lock/owner" ] && echo "   ahead of us: $(cut -c1-160 "$lock/owner")" >&2
+    announced=1
+  fi
+  if [ "$waited" -ge "$max" ]; then
+    echo "kit host-lock: waited ${max}s for the heavy-test lock; refusing to run unlocked or skip." >&2; exit 75
+  fi
+  sleep 1; waited=$((waited + 1))
+done
+# run the command as a child (not exec) so the lock is released when it ends, whatever its status
+KIT_HOST_LOCK_HELD="$lock"; export KIT_HOST_LOCK_HELD
+trap 'rm -rf "$lock"' EXIT
+trap 'exit 143' TERM; trap 'exit 130' INT
+"$@"; rc=$?
+exit "$rc"
