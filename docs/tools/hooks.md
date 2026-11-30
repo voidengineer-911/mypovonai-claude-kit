@@ -30,3 +30,13 @@ These hooks are guard rails against common agent mistakes, not a sandbox against
 ## Denial log and `kit doctor`
 
 Every deny appends one line to `$KIT_STATE_DIR/denials.log` (time, hook, a fixed reason, project folder name; never the command). `kit stats` summarises it and `kit doctor` proves each guard still fires. See [kit.md](kit.md).
+
+## Session hooks (v0.2, never block)
+
+| Hook | Event | Does |
+|---|---|---|
+| `handoff-session-start` | SessionStart | shows a MENU of other sessions' filled handoff files (date, goal), tells the agent not to read any on its own; creates no file unless `KIT_HANDOFF_AUTOCREATE=1` |
+| `handoff-precompact` | PreCompact | reminds the agent to flush its handoff before the context is compacted |
+| `memory-index` | SessionStart | prints the root `MEMORY.md` of `kit memory` (only the index, cut at ~24 KB); nothing when there is no memory yet |
+
+All three always exit 0 and honour `KIT_DISABLED_HOOKS`. `kit doctor` runs each with a synthetic payload and checks that it exits 0.

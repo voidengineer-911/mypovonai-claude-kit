@@ -2,7 +2,7 @@
 
 Run 5 Claude Code agents on one repo without them committing on each other's branch, filling your disk with node_modules, or deleting your work.
 
-10 hooks that block the classic agent mistakes (git add -A, --no-verify, pkill -f, stash pop) + one worktree per task with APFS-cloned deps (0.2 GB instead of 2.3 GB). Plain bash, no daemon, nothing phones home. macOS and Linux.
+10 hooks that block the classic agent mistakes (git add -A, --no-verify, pkill -f, stash pop) + one worktree per task with APFS-cloned deps (0.2 GB instead of 2.3 GB). New in 0.2: merge and CI safety tools, PR-flow and PR-quality automation, supply-chain audits, session handoff, a plain-markdown memory, and Windows (Git Bash). Plain bash, no daemon, nothing phones home. macOS, Linux and Windows.
 
 ![kit demo: a worktree with cloned dependencies, an agent mistake blocked, kit stats](docs/demo.gif)
 
@@ -20,7 +20,7 @@ The ~0.2 GB vs ~2.3 GB figure was measured on the author's Mac, one Node monorep
 
 ## Install
 
-Requirements: `git`, `python3`, `bash`. macOS (APFS clones) or Linux (reflink clones on btrfs/xfs/zfs, plain copies elsewhere). `gh` is used for merged-PR checks, `jq` by `kit sessions`, `graphify` optionally by `blast-radius.sh`.
+Requirements: `git`, `python3`, `bash`. macOS (APFS clones), Linux (reflink clones on btrfs/xfs/zfs, plain copies elsewhere) or Windows through Git Bash (see [docs/windows.md](docs/windows.md); Dev Drive/ReFS gives near-free copies). `gh` is used for merged-PR checks, `jq` by `kit sessions`, `graphify` optionally by `blast-radius.sh`.
 
 ### 1. Claude Code plugin (recommended, no scripts to run)
 
@@ -29,7 +29,7 @@ Requirements: `git`, `python3`, `bash`. macOS (APFS clones) or Linux (reflink cl
 /plugin install mypovonai-claude-kit@mypovonai
 ```
 
-(One step on Claude Code 2.1.275 or later: `/plugin install mypovonai-claude-kit --marketplace voidengineer-911/mypovonai-claude-kit`.) This registers the 10 hooks and the skills; no `install.sh`, no `settings.json` edits. Your settings live in `~/.claude/kit/kit.conf` (`kit config` creates it from the template). Do not also run `install.sh`: each guard would run twice (`kit doctor` warns).
+(One step on Claude Code 2.1.275 or later: `/plugin install mypovonai-claude-kit --marketplace voidengineer-911/mypovonai-claude-kit`.) This registers the hooks and the skills; no `install.sh`, no `settings.json` edits. Your settings live in `~/.claude/kit/kit.conf` (`kit config` creates it from the template). Do not also run `install.sh`: each guard would run twice (`kit doctor` warns).
 
 ### 2. Homebrew (the `kit` command; then wire it in)
 
@@ -70,6 +70,8 @@ These hooks start **denying** (the agent sees the reason and must do it the safe
 | `block-handoff-clobber` | writing another session's `handoff/<uuid>.md` |
 | `protect-config` | editing an **existing** lint/tsconfig/test/gitleaks config or `.gitignore`; **any** agent write to `kit.conf`, `~/.claude/kit/`, every `.claude/settings*.json` (user and project), the plugin copy (names compared case-insensitively; also `rm -rf ~/.claude`, `cp x ~/.claude/kit/`, `exec 3>file`; an unparseable command that mentions these is denied) |
 
+Three session hooks never block anything (they always exit 0): `handoff-session-start` shows a menu of other sessions' handoff files (never their content), `handoff-precompact` reminds the agent to flush its handoff before compaction, and `memory-index` prints your `kit memory` index at session start (nothing until you run `kit memory init`).
+
 Two helpers act after a tool call: `post-worktree-deps` (clones dependencies into a new worktree) and `post-merge-auto-cleanup` (sweeps merged worktrees after `gh pr merge`); both only touch repos owned by an org you list in `KIT_TRUSTED_ORGS`, which is empty by default, so they do nothing until you opt in.
 
 **Turn one off (by hand, outside Claude Code):** list it in `~/.claude/kit/kit.conf` (`KIT_DISABLED_HOOKS=block-stash-pop,block-pkill-pattern`) or export it in your shell profile. Hooks honour it at runtime, and `install.sh` leaves them out of `settings.json` (and removes them on re-install). `protect-config` ignores a disable list that comes from `kit.conf`; only the environment can switch it off.
@@ -90,7 +92,7 @@ kit stats                      # what the guards blocked this week
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ mypovonai-claude-kit 0.1.0                               │
+│ mypovonai-claude-kit 0.2.0                               │
 │ blocked 7 agent mistakes in the last 7 days              │
 ├──────────────────────────────────────────────────────────┤
 │ block-git-add-all              4  ████████████████████   │
@@ -101,18 +103,45 @@ kit stats                      # what the guards blocked this week
 
 Every denial appends one line (time, hook, a fixed reason, the project folder name, never the command or its arguments) to `$KIT_STATE_DIR/denials.log`; `kit stats` and `kit doctor` read it. The individual tools (`new-task-worktree.sh`, `workspace-hygiene.sh`, ...) are in `bin/` if you prefer them directly.
 
+The 0.2 commands below are all opt-in: nothing runs until you call it. Every command that touches GitHub supports `DRY_RUN=1` / `--dry-run`, and anything that uses `claude -p` (`encode-lesson`, `skill-comply`, the AI review workflow) is review-only: it writes candidates or comments for a human and never applies anything.
+
 After `gh pr merge` (trusted orgs only) the `post-merge-auto-cleanup` hook sweeps that repo's merged worktrees in the background. For a scheduled sweep run `workspace-hygiene.sh` from cron or launchd (single-instance, safe to overlap). `DRY_RUN=1` or `--dry-run` previews any sweep.
+
+## Commands added in 0.2
+
+`kit help` lists them (any `bin/kit-<name>` file is a command). Details in [docs/tools/](docs/tools/).
+
+| Pack | Command | Does |
+|---|---|---|
+| Merge and CI safety ([docs](docs/tools/merge-safety.md)) | `kit merge-gate <pr> <sha>` | merge only when the pinned head has real, green, required checks (zero checks is never green) |
+| | `kit pin-actions --check\|--fix` | pin GitHub Actions to commit SHAs |
+| | `kit dead-gate-detect` | find gates and hooks that can never fail or were never wired |
+| | `kit host-lock <cmd>` | one heavy test suite at a time on a machine |
+| PR flow ([docs](docs/tools/pr-flow.md)) | `kit changelog-assemble` | assemble CHANGELOG.md from one-line fragments (no PR conflicts) |
+| | `kit relabel-after-review` | re-apply the review label after a clean review of the current head |
+| | `kit safe-to-admin-merge` | refuse an admin merge past a failed or never-run security check |
+| | `kit gate-guard` | re-enable and flag disabled, never-run or stale CI gates |
+| | `kit merge-train`, `kit drain` | ordered queue and the merge loop, through `kit merge-gate` |
+| PR quality CI ([ai-review](docs/ci/ai-review.md), [pr-quality](docs/ci/pr-quality.md)) | reusable workflows | AI review with your own API key (fail-closed, fork-safe); PR body, slop baseline and capability ratchet checks |
+| Supply chain ([docs](docs/tools/supply-chain.md)) | `kit fleet-dep-audit` | audit every lockfile (npm, pnpm, yarn, bun) under some folders, OSV fix paths |
+| | `kit scan-lockfile`, `kit check-provenance` | scan what is deployed, not a stale checkout; vendored-code provenance gate |
+| Session ([docs](docs/tools/session.md)) | `kit handoff` | per-session handoff files and a SessionStart menu |
+| | `kit loop-watchdog`, `kit hung-job-guard` | restart cap, progress check, stop file; kill jobs that outlive their ceiling |
+| Memory ([docs](docs/memory.md)) | `kit memory init\|add\|recall\|lint` | plain-markdown lessons with an index that stays small |
+| | `kit encode-lesson`, `kit check-originality` | draft a candidate check from a lesson; find near-duplicate notes |
+| Extras ([docs](docs/tools/extras.md)) | `kit skill-comply`, `kit restore-drill`, `kit statusline` | measure rule compliance; prove a restore works (not configured = exit 3); a status line |
 
 ## Configuration
 
-One file, `kit.conf`: projects dir, worktree dir, trusted GitHub orgs, dependency cache, free-space floor, disabled hooks, root parking (opt in), and `KIT_NOTIFY_CMD` (alerts print to stdout until you set it). See [docs/configuration.md](docs/configuration.md).
+One file, `kit.conf`: projects dir, worktree dir, trusted GitHub orgs, dependency cache, free-space floor, disabled hooks, root parking (opt in), `KIT_NOTIFY_CMD` (alerts print to stdout until you set it), `KIT_MEMORY_DIR`, and `KIT_RESTORE_DRILL_CMD`. See [docs/configuration.md](docs/configuration.md).
 
 ## What is inside
 
 | Area | Contents | Docs |
 |---|---|---|
-| `bin/` | `kit`, `new-task-worktree`, `wt-deps`, `worktree-cleanup`, `workspace-hygiene`, `sessions-live`, `blast-radius`, `notify-macos` | [docs/tools/](docs/tools/) |
-| `hooks/` | 8 PreToolUse guards, 2 PostToolUse helpers | [docs/tools/hooks.md](docs/tools/hooks.md) |
+| `bin/` | `kit`, `new-task-worktree`, `wt-deps`, `worktree-cleanup`, `workspace-hygiene`, `sessions-live`, `blast-radius`, `notify-macos`, and the `kit-<name>` commands above | [docs/tools/](docs/tools/) |
+| `hooks/` | 8 PreToolUse guards, 2 PostToolUse helpers, 3 session hooks | [docs/tools/hooks.md](docs/tools/hooks.md) |
+| `ci/`, `.github/workflows/` | scripts and reusable workflows for AI review and PR quality | [docs/ci/](docs/ci/) |
 | `skills/` | 14 skills, below | [docs/tools/skills.md](docs/tools/skills.md) |
 | `tests/` | plain-bash suite: `bash tests/run.sh` | [CONTRIBUTING.md](CONTRIBUTING.md) |
 

@@ -4,4 +4,4 @@ Suggested category: **Hooks** (secondary: Tooling > Workflow / Worktrees).
 
 One-line description:
 
-> [mypovonai-claude-kit](https://github.com/voidengineer-911/mypovonai-claude-kit): 10 hooks that block classic agent mistakes (git add -A, --no-verify, pkill, stash pop, commits on the root checkout) plus one worktree per task with copy-on-write cloned dependencies (about 0.2 GB instead of 2.3 GB), safe cleanup that never deletes dirty work, `kit doctor` / `kit stats`, and 14 skills. Plugin or script install. Plain bash, macOS and Linux, MIT.
+> [mypovonai-claude-kit](https://github.com/voidengineer-911/mypovonai-claude-kit): hooks that block classic agent mistakes (git add -A, --no-verify, pkill, stash pop, commits on the root checkout) plus one worktree per task with copy-on-write cloned dependencies (about 0.2 GB instead of 2.3 GB), safe cleanup that never deletes dirty work, `kit doctor` / `kit stats`, and 14 skills. Plugin or script install. Plain bash, macOS, Linux and Windows (Git Bash), MIT.

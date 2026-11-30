@@ -11,7 +11,9 @@ The single entry point. Every subcommand is a thin wrapper over a tool in `bin/`
 | `kit doctor [--quiet]` | dependencies, hook registration, every guard fires; exit 1 on a problem |
 | `kit stats [--days N]` | what the guards blocked (default 7 days) |
 | `kit config` | create `~/.claude/kit/kit.conf` from the template if missing, print its path |
-| `kit --version` | `kit 0.1.0` |
+| `kit help` | lists the commands above and every `bin/kit-<name>` pack command |
+| `kit <name> ...` | runs `bin/kit-<name>`: merge-gate, pin-actions, dead-gate-detect, host-lock, changelog-assemble, relabel-after-review, safe-to-admin-merge, gate-guard, merge-train, drain, fleet-dep-audit, scan-lockfile, check-provenance, handoff, loop-watchdog, hung-job-guard, memory, encode-lesson, check-originality, skill-comply, restore-drill, statusline. See [merge-safety](merge-safety.md), [pr-flow](pr-flow.md), [supply-chain](supply-chain.md), [session](session.md), [../memory.md](../memory.md), [extras](extras.md) |
+| `kit --version` | `kit 0.2.0` |
 
 ## kit doctor
 
@@ -26,7 +28,7 @@ The single entry point. Every subcommand is a thin wrapper over a tool in `bin/`
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ mypovonai-claude-kit 0.1.0                               │
+│ mypovonai-claude-kit 0.2.0                               │
 │ blocked 7 agent mistakes in the last 7 days              │
 ├──────────────────────────────────────────────────────────┤
 │ block-git-add-all              4  ████████████████████   │

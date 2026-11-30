@@ -1,0 +1,21 @@
+# Changelog
+
+## Unreleased
+
+## v0.2.0
+
+- dispatcher: `kit <name>` runs `bin/kit-<name>`; `kit help` lists every pack command
+- merge and CI safety: `kit merge-gate` (zero checks is never green, head pinned to the reviewed sha), `kit pin-actions` (`--check` / `--fix`), `kit dead-gate-detect`, `kit host-lock`
+- PR flow: `kit changelog-assemble`, `kit relabel-after-review`, `kit safe-to-admin-merge`, `kit gate-guard`, `kit merge-train`, `kit drain` (all gh-based, `DRY_RUN` supported)
+- PR quality CI: reusable workflows `ai-review.yml` (your own API key, fail-closed, fork-safe) and `pr-quality.yml` (PR body sections, slop baseline, capability ratchet) with their scripts under `ci/`
+- supply chain: `kit fleet-dep-audit` (npm, pnpm, yarn, bun; OSV fix paths), `kit scan-lockfile`, `kit check-provenance` with a `VENDOR-PROVENANCE.md` template
+- session continuity: `kit handoff` (per-session handoff files, SessionStart menu, PreCompact reminder), `kit loop-watchdog` (restart cap per hour, progress check, stop file), `kit hung-job-guard`
+- memory: `kit memory` (`init`, `add`, `recall`, `lint`), a SessionStart hook that prints the index, `kit encode-lesson` (review-only candidate checks), `kit check-originality`
+- extras: `kit skill-comply`, `kit restore-drill` (missing config is exit 3, never a pass), `kit statusline`
+- Windows: native support through Git Bash (python3 shim, copied skills, Dev Drive / ReFS note), a `windows-latest` CI job, LF line endings
+- security: sed/awk/grep programs are never built from paths or names; fork PRs lose their review label on every push
+- hooks: 3 new SessionStart / PreCompact hooks (`handoff-session-start`, `handoff-precompact`, `memory-index`); none of them blocks
+
+## v0.1.0
+
+- first release: 8 PreToolUse guards, 2 PostToolUse helpers, one worktree per task with cloned dependencies, safe cleanup, `kit doctor` / `kit stats`, 14 skills

@@ -6,7 +6,7 @@
 echo "kit_is_windows"
 if is_windows; then ok "running under Git Bash / MSYS: kit_is_windows should be true"; kit_is_windows && ok "kit_is_windows is true here" || bad "kit_is_windows false on Windows"
 else kit_is_windows && bad "kit_is_windows true on a non-Windows OS" || ok "kit_is_windows is false here"; fi
-KIT_FAKE_WINDOWS=1 kit_is_windows && ok "KIT_FAKE_WINDOWS=1 forces the Windows branch (for tests)" || bad "fake windows not honoured"
+KIT_FAKE_WINDOWS=1 kit_is_windows && ok "KIT_FAKE_WINDOWS=1 selects the Windows branch (for tests)" || bad "fake windows not honoured"
 
 echo "clone note (powershell is a stub: a real Dev Drive cannot be created in CI)"
 mkdir -p "$T/ps"

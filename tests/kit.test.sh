@@ -7,9 +7,9 @@ pyget() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(
 
 echo "version + plugin packaging"
 v="$(bash "$KIT" --version)"
-assert_eq "kit 0.1.0" "$v" "kit --version"
-assert_eq "0.1.0" "$(pyget "$ROOT/.claude-plugin/plugin.json" 'd["version"]')" "plugin.json version matches"
-assert_eq "0.1.0" "$(pyget "$ROOT/.claude-plugin/marketplace.json" 'd["plugins"][0]["version"]')" "marketplace.json version matches"
+assert_eq "kit 0.2.0" "$v" "kit --version"
+assert_eq "0.2.0" "$(pyget "$ROOT/.claude-plugin/plugin.json" 'd["version"]')" "plugin.json version matches"
+assert_eq "0.2.0" "$(pyget "$ROOT/.claude-plugin/marketplace.json" 'd["plugins"][0]["version"]')" "marketplace.json version matches"
 assert_eq "mypovonai-claude-kit" "$(pyget "$ROOT/.claude-plugin/plugin.json" 'd["name"]')" "plugin name"
 assert_eq "mypovonai-claude-kit" "$(pyget "$ROOT/.claude-plugin/marketplace.json" 'd["plugins"][0]["name"]')" "marketplace entry name equals the manifest name"
 assert_eq 14 "$(pyget "$ROOT/hooks/hooks.json" 'sum(len(g["hooks"]) for ev in d["hooks"].values() for g in ev)')" "hooks.json wires 14 entries (13 hooks, protect-config on two matchers)"

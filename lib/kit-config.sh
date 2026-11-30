@@ -14,7 +14,7 @@
 #   kit_owner_trusted <owner>   0 when <owner> is listed in $KIT_TRUSTED_ORGS (case-insensitive)
 #   _ut <secs> <cmd...>         run a command under a hard wall clock (124 on timeout)
 
-KIT_VERSION="0.1.0"; export KIT_VERSION
+KIT_VERSION="0.2.0"; export KIT_VERSION
 
 # Git Bash on Windows: `python3` is often absent or only a Microsoft Store stub that prints a prompt and exits 9009.
 # When it does not run, point `python3` at `python` / `py` for this shell and its children (exported function).

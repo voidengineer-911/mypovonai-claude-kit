@@ -1,8 +1,8 @@
 {
   "name": "mypovonai-claude-kit",
   "displayName": "mypovonai Claude Kit",
-  "version": "0.1.0",
-  "description": "Guard rails and disk-cheap worktrees for Claude Code: 10 hooks against classic agent mistakes, one worktree per task with cloned dependencies, safe cleanup, and 11 skills.",
+  "version": "0.2.0",
+  "description": "Guard rails and disk-cheap worktrees for Claude Code: hooks against classic agent mistakes, one worktree per task with cloned dependencies, safe cleanup, merge and CI safety tools, session handoff and memory, and 14 skills.",
   "author": {
     "name": "mypovonai",
     "url": "https://github.com/voidengineer-911/mypovonai-claude-kit"

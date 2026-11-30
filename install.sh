@@ -138,7 +138,7 @@ for s in "$SRC"/skills/*/; do
   name="$(basename "$s")"
   link="$CLAUDE_DIR/skills/$name"
   # Git Bash cannot make real symlinks without developer mode (`ln -s` makes a copy or a shortcut): copy the skill and
-  # leave a marker, so a re-install refreshes it and uninstall removes only what is ours. KIT_COPY_SKILLS=1 forces this anywhere.
+  # leave a marker, so a re-install refreshes it and uninstall removes only what is ours. KIT_COPY_SKILLS=1 turns this on anywhere.
   if [ "${KIT_COPY_SKILLS:-0}" = 1 ] || case "${OSTYPE:-}" in msys*|cygwin*|win32*) true ;; *) false ;; esac; then
     if [ -d "$link" ] && [ -f "$link/.kit-copy" ]; then run rm -rf "$link"; elif [ -e "$link" ] || [ -L "$link" ]; then say "  $name: SKIPPED, $link already exists and is not this kit's"; continue; fi
     run cp -R "$DEST/skills/$name" "$link"; [ "$DRY" = 1 ] || : > "$link/.kit-copy"
