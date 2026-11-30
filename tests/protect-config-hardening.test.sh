@@ -52,7 +52,7 @@ echo "4. directory targets"
 deny_cmd 'rm -rf ~/.claude'
 deny_cmd 'rm -rf $HOME/.claude/'
 deny_cmd 'rm -rf ~'
-deny_cmd 'rm -rf /'
+if is_windows; then skip "rm -rf /: the root is the drive of the current directory (the runner keeps its workspace and temp on different drives), so the kit home may not be under it"; else deny_cmd 'rm -rf /'; fi
 deny_cmd 'chmod -R 777 ~/.claude'
 deny_cmd 'cp evil.conf ~/.claude/kit/'
 deny_cmd 'cp evil.conf ~/.claude/kit'
