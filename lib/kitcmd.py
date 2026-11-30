@@ -130,7 +130,7 @@ def git(seg):
 
 
 def native(p):
-    """Windows (Git Bash): a command typed in bash names C:\\Users\\x as /c/Users/x; native Python needs C:/Users/x.
+    """Windows (Git Bash): a path typed in bash is /c/dir/file; native Python needs C:/dir/file.
     Elsewhere (and for every other path) the argument is returned unchanged."""
     if os.name == "nt":
         m = re.match(r"^/([A-Za-z])(/.*)?$", p)
