@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# kit-memory - a small, plain-markdown memory for lessons: kit memory {init|add|recall|lint|index|snippet}
+# kit-summary: plain-markdown lesson memory: init, add, recall, lint (unindexed, dangling, duplicate, oversized index)
+#
+#   kit memory init [--dir D]            create D/, MEMORY.md and 3 neutral example lessons (never overwrites)
+#   kit memory add <slug> --title T --hook "one line" [--type lesson|reference|rule] [--body TEXT | --body-file F]
+#                                         write <slug>.md (frontmatter + body from the text, the file or stdin) and
+#                                         append ONE line to MEMORY.md; refuses an existing slug
+#   kit memory recall <query> [--max N]  case-insensitive FIXED-string search over the index and every lesson
+#                                         (exit 1 when nothing matches)
+#   kit memory lint [--strict]           unindexed files, dangling index lines, duplicate lessons (kit check-originality),
+#                                         an oversized root index (warning: split it into MEMORY-<theme>.md), and
+#                                         lessons without name/description. Exit 1 on an error, --strict also on a warning
+#   kit memory index                     print the root index (what the SessionStart hook shows)
+#   kit memory snippet                   print the CLAUDE.md block that tells an agent how to use this memory
+# Directory: --dir, else KIT_MEMORY_DIR (kit.conf), else ~/.claude/memory. Plain files only: no database, no daemon,
+# nothing leaves your machine. The root MEMORY.md is the ONLY index loaded at session start, so keep it short
+# (one line per lesson, under ~200 characters); detail lives in the lesson files and in sub-indexes
+# MEMORY-<theme>.md, which are listed from the root and read on demand. How it works: docs/memory.md.
+# Exit: 0 | 1 lint errors / no match | 2 usage
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/kit-config.sh
+. "$HERE/../lib/kit-config.sh" && kit_config_load
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+sub="${1:-}"; [ "$#" -gt 0 ] && shift
+DIR="$KIT_MEMORY_DIR"; TITLE=""; HOOK=""; TYPE=lesson; BODY=""; BODYFILE=""; MAXN=20; STRICT=0; POS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir) DIR="${2:?}"; shift 2 ;; --title) TITLE="${2:?}"; shift 2 ;; --hook) HOOK="${2:?}"; shift 2 ;;
+    --type) TYPE="${2:?}"; shift 2 ;; --body) BODY="${2:?}"; shift 2 ;; --body-file) BODYFILE="${2:?}"; shift 2 ;;
+    --max) MAXN="${2:?}"; shift 2 ;; --strict) STRICT=1; shift ;;
+    -*) args_unknown "${BASH_SOURCE[0]}" "$1" ;;
+    *) POS+=("$1"); shift ;;
+  esac
+done
+INDEX="$DIR/MEMORY.md"
+slug_ok() { case "$1" in ''|*[!a-z0-9-]*|-*|MEMORY*) return 1 ;; esac; return 0; }
+one_line() { printf '%s' "$1" | tr '\n\r' '  '; }
+
+write_lesson() { # slug title hook type body
+  local f="$DIR/$1.md"
+  {
+    printf -- '---\nname: %s\ndescription: %s\ntype: %s\ncreated: %s\n---\n\n' "$(one_line "$2")" "$(one_line "$3")" "$4" "$(date -u +%Y-%m-%d)"
+    printf '%s\n' "$5"
+  } > "$f"
+}
+
+case "$sub" in
+  init)
+    mkdir -p "$DIR" || { echo "kit memory: cannot create $DIR" >&2; exit 2; }
+    if [ ! -f "$INDEX" ]; then
+      printf '# Memory index\n\nOne line per lesson, under ~200 characters. Detail lives in the linked file. Keep this file short:\nit is loaded at the start of every session. When it grows past ~17 KB, move a theme into MEMORY-<theme>.md and link that here.\n\n## Lessons\n' > "$INDEX"
+      made=1
+    else made=0; fi
+    add_example() {
+      [ -e "$DIR/$1.md" ] && return 0
+      write_lesson "$1" "$2" "$3" lesson "$4"
+      printf -- '- [%s](%s.md) - %s\n' "$2" "$1" "$3" >> "$INDEX"
+    }
+    add_example verify-before-asserting "Verify before asserting" "check the real state before calling something stale, unused or broken" "A claim about the world needs an observation, not a recollection or a config file. Before saying a thing is
+unused, deployed, cancelled or misplaced, look: run the command, read the file, hit the URL.
+
+**Why:** an instruction describes how things should be; it is not evidence about how they are.
+**How to apply:** end a claim with the evidence you saw, or say what you could not check and what would settle it."
+    add_example one-file-per-theme "One file per theme" "extend the existing lesson on a theme instead of adding a near-duplicate" "A second file that says the same thing in other words splits the signal: neither copy gets read and the index
+grows without the knowledge growing.
+
+**Why:** the index is read at every session start; duplicates cost that attention for nothing.
+**How to apply:** run \`kit memory recall <topic>\` first; if a lesson exists, edit it. \`kit memory lint\` flags near-duplicates."
+    add_example state-the-finish-line "State the finish line first" "write what 'done' means, in terms the output can prove, before starting" "Before a task that takes more than one turn, write four lines: what must work, which flows get exercised, what must
+not change, and what counts as done. Close by reporting each against evidence.
+
+**Why:** a build that compiles is not a feature that works.
+**How to apply:** make \"done\" a checkable fact (a command exits 0, a page returns 200), never a feeling."
+    if [ "$made" = 1 ]; then echo "kit memory: created $INDEX with 3 example lessons (edit or delete them)"; else echo "kit memory: $INDEX already existed; added any missing example lessons only"; fi ;;
+  add)
+    slug="${POS[0]:-}"
+    slug_ok "$slug" || { echo "kit memory add: slug must be lowercase letters, digits and dashes (and not start with MEMORY): '$slug'" >&2; exit 2; }
+    [ -n "$TITLE" ] && [ -n "$HOOK" ] || { echo "kit memory add: --title and --hook are required" >&2; exit 2; }
+    case "$TYPE" in lesson|reference|rule) ;; *) echo "kit memory add: --type must be lesson, reference or rule" >&2; exit 2 ;; esac
+    [ -f "$INDEX" ] || { echo "kit memory add: no $INDEX (run: kit memory init)" >&2; exit 2; }
+    [ ! -e "$DIR/$slug.md" ] || { echo "kit memory add: $slug.md already exists: edit it instead (one file per theme)" >&2; exit 2; }
+    if [ -n "$BODYFILE" ]; then BODY="$(cat "$BODYFILE")" || exit 2
+    elif [ -z "$BODY" ] && [ ! -t 0 ]; then BODY="$(cat)"; fi
+    write_lesson "$slug" "$TITLE" "$HOOK" "$TYPE" "$BODY"
+    printf -- '- [%s](%s.md) - %s\n' "$(one_line "$TITLE")" "$slug" "$(one_line "$HOOK")" >> "$INDEX"
+    echo "kit memory: wrote $DIR/$slug.md and indexed it"
+    sz="$(wc -c < "$INDEX" | tr -d ' ')"
+    [ "$sz" -le 17000 ] || echo "kit memory: warning: MEMORY.md is $sz bytes; move a theme into MEMORY-<theme>.md" >&2 ;;
+  recall)
+    q="${POS[*]:-}"
+    [ -n "$q" ] || { echo "usage: kit memory recall <query>" >&2; exit 2; }
+    case "$MAXN" in ''|*[!0-9]*) echo "kit memory: --max needs a number" >&2; exit 2 ;; esac
+    [ -d "$DIR" ] || { echo "kit memory: no memory at $DIR (run: kit memory init)" >&2; exit 1; }
+    out="$(cd "$DIR" && grep -rniF --include='*.md' -e "$q" . 2>/dev/null | sed 's#^\./##' | head -n "$MAXN")"
+    [ -n "$out" ] || { echo "kit memory: no match for '$q'"; exit 1; }
+    printf '%s\n' "$out" ;;
+  lint)
+    [ -f "$INDEX" ] || { echo "kit memory lint: no $INDEX (run: kit memory init)" >&2; exit 2; }
+    errs=0; warns=0
+    err() { errs=$((errs+1)); echo "  ERROR $*"; }
+    warn() { warns=$((warns+1)); echo "  warn  $*"; }
+    # every index = the root plus each MEMORY-<theme>.md
+    indexes=("$INDEX"); for f in "$DIR"/MEMORY-*.md; do [ -f "$f" ] && indexes+=("$f"); done
+    linked="$(cat "${indexes[@]}" | grep -oE '\]\([^)#]+\.md\)' | sed 's/^](//; s/)$//' | sort -u)"
+    # 1. dangling index lines
+    while IFS= read -r l; do
+      [ -n "$l" ] || continue
+      [ -f "$DIR/$l" ] || err "dangling: an index line links to $l, which does not exist"
+    done <<EOF_L
+$linked
+EOF_L
+    # 2. unindexed lessons
+    for f in "$DIR"/*.md; do
+      [ -f "$f" ] || continue
+      b="$(basename "$f")"
+      case "$b" in MEMORY.md|MEMORY-*.md|README.md) continue ;; esac
+      printf '%s\n' "$linked" | grep -qxF "$b" || err "unindexed: $b is not linked from MEMORY.md or a MEMORY-<theme>.md"
+    done
+    # 3. sub-indexes must be reachable from the root
+    for f in "$DIR"/MEMORY-*.md; do
+      [ -f "$f" ] || continue
+      grep -qF "($(basename "$f"))" "$INDEX" || warn "$(basename "$f") is not linked from MEMORY.md (nothing loads it)"
+    done
+    # 4. size and line length of the root index
+    sz="$(wc -c < "$INDEX" | tr -d ' ')"
+    if [ "$sz" -gt 24400 ]; then err "MEMORY.md is $sz bytes, over the ~24 KB a session can read: split a theme into MEMORY-<theme>.md"
+    elif [ "$sz" -gt 17000 ]; then warn "MEMORY.md is $sz bytes (soft limit ~17 KB): split a theme into MEMORY-<theme>.md and link it"; fi
+    long="$(awk 'length($0) > 200 {n++} END {print n+0}' "$INDEX")"
+    [ "$long" -eq 0 ] || warn "$long index line(s) longer than 200 characters: keep one short line per lesson, detail goes in the file"
+    # 5. frontmatter
+    for f in "$DIR"/*.md; do
+      [ -f "$f" ] || continue
+      b="$(basename "$f")"; case "$b" in MEMORY*.md|README.md) continue ;; esac
+      head -n 1 "$f" | grep -qx -- '---' || { warn "$b has no frontmatter (name, description)"; continue; }
+      sed -n '2,/^---$/p' "$f" | grep -q '^name:' || warn "$b: frontmatter has no name"
+      sed -n '2,/^---$/p' "$f" | grep -q '^description:' || warn "$b: frontmatter has no description"
+    done
+    # 6. near-duplicates
+    nfiles="$(find "$DIR" -maxdepth 1 -name '*.md' ! -name 'MEMORY*' ! -name README.md | wc -l | tr -d ' ')"
+    if [ "$nfiles" -ge 2 ]; then
+      dout="$(bash "$HERE/kit-check-originality" --dir "$DIR" --exclude 'MEMORY*' --fail-at 40 2>&1)"; drc=$?
+      if [ "$drc" = 1 ]; then printf '%s\n' "$dout" | grep -E 'FAIL' | while IFS= read -r l; do echo "  ERROR duplicate: ${l#"${l%%FAIL*}"}"; done; errs=$((errs+1)); fi
+    fi
+    echo "kit memory lint: $errs error(s), $warns warning(s) in $DIR"
+    [ "$errs" -eq 0 ] || exit 1
+    [ "$STRICT" = 0 ] || [ "$warns" -eq 0 ] || exit 1 ;;
+  index)
+    [ -f "$INDEX" ] && cat "$INDEX" ;;
+  snippet)
+    cat "$HERE/../lib/templates/CLAUDE-memory-snippet.md" ;;
+  *) echo "usage: kit memory {init|add|recall|lint|index|snippet}" >&2; exit 2 ;;
+esac
+exit 0

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# kit-check-originality - find near-duplicate markdown in a folder: kit check-originality --dir D [options]
+# kit-summary: find near-duplicate markdown (shingle overlap), so one theme stays one file
+#
+# WHY. "One rolled-up file per theme" is a rule nothing enforces by itself. A near-duplicate lesson is worse than a
+# missing one: it splits the signal so neither copy gets read, and the index grows without the knowledge growing.
+# The same goes for runbooks and standards documents.
+# The part worth having is ENTITY NEUTRALISATION: swapping a repo, client or product name and little else is exactly
+# how a duplicate gets written, so those nouns are blanked before comparing and a re-skin still scores as a duplicate.
+#
+#   kit check-originality --dir D [--fail-at 40] [--warn-at 20] [--top 15] [--exclude GLOB]... [--entity WORD]...
+#     --exclude  repeatable; matched on the path relative to --dir (use it for generated mirrors, which duplicate
+#                their source by design and would drown the real signal)
+#     --entity   repeatable; a name to blank before comparing (also KIT_ORIGINALITY_ENTITIES, space separated)
+# Overlap = Jaccard similarity of 8-word shingles, in percent, frontmatter and entities ignored.
+# An empty corpus is a FINDING, not a pass: a run that compared nothing never reports "no duplicates".
+# Exit: 0 clean | 1 a pair at or above --fail-at | 2 nothing was compared | 64 usage
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+DIR=""; FAIL_AT=40; WARN_AT=20; TOP=15; EXCLUDES=""; ENTITIES="${KIT_ORIGINALITY_ENTITIES:-}"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir)     DIR="${2:?--dir needs a path}"; shift 2 ;;
+    --fail-at) FAIL_AT="${2:?}"; shift 2 ;;
+    --warn-at) WARN_AT="${2:?}"; shift 2 ;;
+    --top)     TOP="${2:?}"; shift 2 ;;
+    --exclude) EXCLUDES="${EXCLUDES}${EXCLUDES:+:}${2:?--exclude needs a glob}"; shift 2 ;;
+    --entity)  ENTITIES="$ENTITIES ${2:?--entity needs a word}"; shift 2 ;;
+    *) echo "kit check-originality: unknown argument '$1'" >&2; exit 64 ;;
+  esac
+done
+[ -n "$DIR" ] || { echo "kit check-originality: --dir is required" >&2; exit 64; }
+[ -d "$DIR" ] || { echo "kit check-originality: no such directory: $DIR" >&2; exit 64; }
+DIR="$DIR" FAIL_AT="$FAIL_AT" WARN_AT="$WARN_AT" TOP="$TOP" EXCLUDES="$EXCLUDES" ENTITIES="$ENTITIES" exec python3 -I "$HERE/../lib/check_originality.py"

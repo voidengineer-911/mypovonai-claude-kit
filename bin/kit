@@ -22,7 +22,7 @@ usage() { awk 'NR==1 && /^#!/ {next} /^#/ {sub(/^# ?/, ""); print; next} {exit}'
 
 # ── doctor ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 HOOKS_PRE="block-git-add-all block-no-verify block-pkill-pattern block-root-checkout-commit block-stash-pop block-worktree-install block-handoff-clobber protect-config"
-HOOKS_POST="post-worktree-deps post-merge-auto-cleanup handoff-session-start handoff-precompact"
+HOOKS_POST="post-worktree-deps post-merge-auto-cleanup handoff-session-start handoff-precompact memory-index"
 QUIET=0; FAILS=0; WARNS=0
 _out() { [ "$QUIET" = 1 ] || printf '%s\n' "$*"; }
 _pass() { _out "  ok    $*"; }

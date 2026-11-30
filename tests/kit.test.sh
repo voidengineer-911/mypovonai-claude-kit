@@ -12,7 +12,7 @@ assert_eq "0.1.0" "$(pyget "$ROOT/.claude-plugin/plugin.json" 'd["version"]')" "
 assert_eq "0.1.0" "$(pyget "$ROOT/.claude-plugin/marketplace.json" 'd["plugins"][0]["version"]')" "marketplace.json version matches"
 assert_eq "mypovonai-claude-kit" "$(pyget "$ROOT/.claude-plugin/plugin.json" 'd["name"]')" "plugin name"
 assert_eq "mypovonai-claude-kit" "$(pyget "$ROOT/.claude-plugin/marketplace.json" 'd["plugins"][0]["name"]')" "marketplace entry name equals the manifest name"
-assert_eq 13 "$(pyget "$ROOT/hooks/hooks.json" 'sum(len(g["hooks"]) for ev in d["hooks"].values() for g in ev)')" "hooks.json wires 13 entries (12 hooks, protect-config on two matchers)"
+assert_eq 14 "$(pyget "$ROOT/hooks/hooks.json" 'sum(len(g["hooks"]) for ev in d["hooks"].values() for g in ev)')" "hooks.json wires 14 entries (13 hooks, protect-config on two matchers)"
 missing=0
 for n in $(pyget "$ROOT/hooks/hooks.json" '" ".join(h["command"].split("/hooks/")[1].rstrip("\"") for ev in d["hooks"].values() for g in ev for h in g["hooks"])'); do
   [ -f "$ROOT/hooks/$n" ] || { missing=1; echo "missing hook file $n"; }

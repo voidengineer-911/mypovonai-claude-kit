@@ -92,6 +92,7 @@ WIRING = [
     ("PostToolUse", "Bash|EnterWorktree", "post-worktree-deps.sh"),
     ("PostToolUse", "Bash", "post-merge-auto-cleanup.sh"),
     ("SessionStart", "", "handoff-session-start.sh"),
+    ("SessionStart", "", "memory-index.sh"),
     ("PreCompact", "", "handoff-precompact.sh"),
 ]
 hooks = data.setdefault("hooks", {})
