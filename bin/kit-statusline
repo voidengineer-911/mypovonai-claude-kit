@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# kit-statusline - a one-line status for Claude Code: project, branch, model, context %, session cost
+# kit-summary: statusLine command: project, branch (dirty/ahead/behind), model, context %, cost (no personal tags)
+#
+# Wire it in ~/.claude/settings.json (the installer does NOT touch statusLine; this is your choice):
+#   "statusLine": { "type": "command", "command": "kit statusline" }
+# (or the full path to bin/kit if kit is not on PATH: "bash /path/to/kit/bin/kit statusline")
+# Reads the statusLine JSON on stdin, prints one line. `--plain` (or NO_COLOR) turns colour off. From 60% context used
+# it adds HANDOFF: flush your handoff file and /clear (see `kit handoff`). Only the payload's own fields are shown; the
+# context figure is marked ~ when it is an estimate from the transcript size.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+exec python3 -I "$HERE/../lib/statusline.py" "$@"

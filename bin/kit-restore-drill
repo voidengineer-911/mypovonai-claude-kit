@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# kit-restore-drill - prove a backup can actually be restored: kit restore-drill [--dry-run | --status [--max-age-days N]]
+# kit-summary: run YOUR restore drill command and record PASS/FAIL (a drill that never ran is exit 3, never a pass)
+#
+# A backup you have never restored is a hope. This runs the command you configure (KIT_RESTORE_DRILL_CMD in kit.conf
+# or the environment): it must restore a backup somewhere harmless, verify it, print PASS and exit 0. PASS means ALL of:
+# exit 0, the word PASS in the output, and no FAIL in it. Anything else is recorded as FAIL and alerted through
+# $KIT_NOTIFY_CMD. Results are appended to $KIT_STATE_DIR/restore-drill.log.
+#   kit restore-drill                         run the drill
+#   kit restore-drill --dry-run               print what would run (also DRY_RUN=1); runs nothing
+#   kit restore-drill --status [--max-age-days 14]   when did it last PASS? exit 1 when the last PASS is older (or never)
+# NOT CONFIGURED is loud: exit 3 and a message. A drill that never ran must not look like a drill that passed.
+# Exit: 0 PASS (or a fresh PASS in --status) | 1 FAIL / stale | 3 not configured | 64 usage
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/kit-config.sh
+. "$HERE/../lib/kit-config.sh" && kit_config_load
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+DRY="${DRY_RUN:-0}"; STATUS=0; MAXAGE=14
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY=1; shift ;; --status) STATUS=1; shift ;; --max-age-days) MAXAGE="${2:?}"; shift 2 ;;
+    *) args_unknown "${BASH_SOURCE[0]}" "$1" ;;
+  esac
+done
+case "$MAXAGE" in ''|*[!0-9]*) echo "kit restore-drill: --max-age-days must be a number" >&2; exit 64 ;; esac
+mkdir -p "$KIT_STATE_DIR"; LOG="$KIT_STATE_DIR/restore-drill.log"
+if [ "$STATUS" = 1 ]; then
+  last="$(awk -F'\t' '$2 == "PASS" {t = $1} END {print t}' "$LOG" 2>/dev/null)"
+  [ -n "$last" ] || { echo "kit restore-drill: no PASS has ever been recorded"; exit 1; }
+  cutoff="$(kit_date_ago "$MAXAGE")"
+  if [ "$last" \< "$cutoff" ]; then echo "kit restore-drill: last PASS $last is older than $MAXAGE day(s)"; exit 1; fi
+  echo "kit restore-drill: last PASS $last (within $MAXAGE day(s))"; exit 0
+fi
+if [ -z "${KIT_RESTORE_DRILL_CMD:-}" ]; then
+  echo "kit restore-drill: NOT CONFIGURED: set KIT_RESTORE_DRILL_CMD (kit.conf or the environment). The drill did NOT run; this is not a pass." >&2
+  exit 3
+fi
+if [ "$DRY" = 1 ]; then echo "kit restore-drill: DRY RUN, would run: $KIT_RESTORE_DRILL_CMD"; exit 0; fi
+out="$(mktemp "${TMPDIR:-/tmp}/kit-drill.XXXXXX")"; trap 'rm -f "$out"' EXIT
+sh -c "$KIT_RESTORE_DRILL_CMD" > "$out" 2>&1; rc=$?
+result=FAIL
+if [ "$rc" = 0 ] && grep -qw PASS "$out" && ! grep -qw FAIL "$out"; then result=PASS; fi
+note="$(tail -c 300 "$out" | tr '\n\t' '  ')"
+printf '%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$result" "$note" >> "$LOG"
+echo "kit restore-drill: exit $rc -> $result"
+if [ "$result" = PASS ]; then exit 0; fi
+tail -n 20 "$out" >&2
+kit_notify "restore drill FAILED" "exit $rc: $note" >/dev/null
+exit 1
