@@ -23,16 +23,17 @@ assert_contains "$(PATH="$T/ps:$PATH" KIT_FAKE_WINDOWS=1 bash -c ". '$ROOT/lib/p
 assert_exit 0 "kit_fs_name never fails" bash -c ". '$ROOT/lib/platform.sh'; kit_fs_name /nonexistent-dir-xyz"
 skip "real ReFS block-clone: needs a Windows 11 24H2 Dev Drive; not creatable in CI. Documented in docs/windows.md, detection tested above with a stub"
 
-echo "python3 shim (Git Bash: python3 missing or a Store stub)"
+echo "python3 shim (Git Bash: python3 missing or a Store stub; native Python prints CRLF)"
+if is_windows; then skip "the shim is exercised on the real Windows runner by the whole suite; this test fakes it with a stubbed PATH"; else
 mkdir -p "$T/pyshim"
 printf '#!/bin/sh\necho "Python was not found; run without arguments to install from the Microsoft Store" >&2\nexit 9009\n' > "$T/pyshim/python3"
-printf '#!/bin/sh\nexec python3.real "$@"\n' > "$T/pyshim/python"
-REALPY="$(command -v python3)"; ln -s "$REALPY" "$T/pyshim/python3.real" 2>/dev/null || cp "$REALPY" "$T/pyshim/python3.real"
+printf '#!/bin/sh\n[ "$2" = "import sys" ] && exit 0\nprintf "a\\r\\nb\\r\\n"\nexit 3\n' > "$T/pyshim/python"
 chmod +x "$T/pyshim/"*
-out="$(PATH="$T/pyshim:/usr/bin:/bin" OSTYPE=msys bash -c ". '$ROOT/lib/kit-config.sh' && kit_config_load; python3 -c 'print(40+2)'" 2>&1)"
-assert_eq 42 "$out" "a broken python3 stub falls back to python (exported function)"
-out="$(PATH="$T/pyshim:/usr/bin:/bin" OSTYPE=msys bash -c ". '$ROOT/lib/kit-config.sh' && kit_config_load; bash -c \"python3 -c 'print(7)'\"" 2>&1)"
-assert_eq 7 "$out" "and the shim reaches child bash processes"
+out="$(PATH="$T/pyshim:/usr/bin:/bin" OSTYPE=msys bash -c ". '$ROOT/lib/kit-config.sh' && kit_config_load; python3 -c x; echo \"rc=\$?\"" 2>&1 | od -c | tr -d ' \n' | head -c 80)"
+case "$out" in *'\r'*) bad "a CR survived the shim" ;; *) ok "a broken python3 stub falls back to python and every CR is dropped" ;; esac
+assert_eq "a b rc=3" "$(PATH="$T/pyshim:/usr/bin:/bin" OSTYPE=msys bash -c ". '$ROOT/lib/kit-config.sh' && kit_config_load; python3 -c x | tr '\n' ' '; echo rc=\${PIPESTATUS[0]}" 2>&1)" "output is clean and the interpreter's exit status is kept"
+assert_eq "a b" "$(PATH="$T/pyshim:/usr/bin:/bin" OSTYPE=msys bash -c ". '$ROOT/lib/kit-config.sh' && kit_config_load; bash -c \"python3 -c x | tr '\\n' ' ' | sed 's/ \$//'\"" 2>&1)" "and the shim reaches child bash processes"
+fi
 
 echo "skills are copied (not symlinked) where symlinks are unreliable"
 HOME="$T/cp" KIT_COPY_SKILLS=1 bash "$ROOT/install.sh" >/dev/null 2>&1

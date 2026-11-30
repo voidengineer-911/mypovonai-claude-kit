@@ -13,7 +13,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 git config --global init.defaultBranch main
 git config --global protocol.file.allow always
 export KIT_PROJECTS_DIR="$T/projects" KIT_WORKTREE_DIR="$T/projects/_worktrees" KIT_STATE_DIR="$T/state" KIT_DEPS_CACHE="$T/cache"
-export KIT_CONF=/nonexistent KIT_NOTIFY_CMD="" KIT_TRUSTED_ORGS=""
+export KIT_CONF=/nonexistent KIT_NOTIFY_CMD="" KIT_TRUSTED_ORGS="" KIT_MIN_FREE_GB=0 WT_MIN_FREE_GB=0   # a CI runner may have little free disk: the floor is not what these tests are about
 mkdir -p "$KIT_PROJECTS_DIR" "$KIT_STATE_DIR"
 
 PASS=0; FAIL=0
@@ -33,7 +33,8 @@ assert_contains() { case "$1" in *"$2"*) ok "$3" ;; *) bad "$3 (no '$2' in '$1')
 finish() { printf '%s: %d passed, %d failed\n' "$(basename "$0")" "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]; }
 
 # json_bash <command> [cwd]  -> a PreToolUse/PostToolUse payload for the Bash tool
-json_bash() { python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1]},"cwd":sys.argv[2] if len(sys.argv)>2 else "/"}))' "$@"; }
+# (the command goes in on stdin: as an argument Git Bash would rewrite a leading /path into a Windows path)
+json_bash() { printf '%s' "$1" | python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.stdin.read()},"cwd":sys.argv[1] if len(sys.argv)>1 else "/"}))' "${2:-/}"; }
 # json_write <tool> <path> [session_id] [agent_type]
 json_write() { python3 -I -c 'import json,sys; d={"tool_name":sys.argv[1],"tool_input":{"file_path":sys.argv[2]},"session_id":sys.argv[3] if len(sys.argv)>3 else ""}
 if len(sys.argv)>4 and sys.argv[4]: d["agent_type"]=sys.argv[4]

@@ -84,7 +84,7 @@ rm -f "$T/deps.log"
 assert_eq 0 "$(run_hook post-worktree-deps "$(json_bash "git -C $repo worktree add $T/wt-two -b feat/two origin/main" "$T")")" "never fails the tool"
 git -C "$repo" worktree add -q "$T/wt-two" -b feat/two origin/main; printf '{}' > "$T/wt-two/package.json"
 run_hook post-worktree-deps "$(json_bash "git -C $repo worktree add $T/wt-two -b feat/two origin/main" "$T")" >/dev/null
-assert_contains "$(cat "$T/deps.log" 2>/dev/null)" "$T/wt-two" "runs wt-deps for a new worktree that has a package.json"
+if is_windows; then skip "the logged worktree path is compared as a bash-style /c/... string; Windows tools print C:/..."; else assert_contains "$(cat "$T/deps.log" 2>/dev/null)" "$T/wt-two" "runs wt-deps for a new worktree that has a package.json"; fi
 rm -f "$T/deps.log"
 run_hook post-worktree-deps "$(json_bash 'git status' "$T")" >/dev/null
 assert_no_file "$T/deps.log" "ignores other commands"

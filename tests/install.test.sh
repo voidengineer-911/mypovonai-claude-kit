@@ -66,6 +66,7 @@ assert_no_file "$S" "dry run wrote no settings"
 
 
 echo "symlinked settings.json stays a symlink; mode preserved"
+if is_windows; then skip "a symlinked settings.json and file modes: Git Bash cannot make real symlinks without developer mode and has no POSIX modes (the installer copies skills there instead)"; else
 rm -rf "$HOME/.claude"; mkdir -p "$HOME/.claude" "$T/dotfiles"
 echo '{"model":"opus"}' > "$T/dotfiles/settings.json"; chmod 640 "$T/dotfiles/settings.json"
 ln -s "$T/dotfiles/settings.json" "$S"
@@ -78,6 +79,7 @@ assert_exit 0 "uninstall with a symlinked settings.json" bash "$ROOT/uninstall.s
 assert_eq link "$([ -L "$S" ] && echo link || echo file)" "still a symlink after uninstall"
 assert_eq 640 "$(stat -c %a "$T/dotfiles/settings.json" 2>/dev/null || stat -f %Lp "$T/dotfiles/settings.json")" "mode still 640"
 assert_eq opus "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["model"])' "$T/dotfiles/settings.json")" "their settings intact"
+fi
 
 echo "KIT_DISABLED_HOOKS in install"
 rm -rf "$HOME/.claude"; mkdir -p "$HOME/.claude"

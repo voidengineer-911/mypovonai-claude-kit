@@ -67,6 +67,7 @@ import json, os, shlex, sys
 
 settings, dest = sys.argv[1], sys.argv[2]
 settings = os.path.realpath(settings)   # a symlinked settings.json stays a symlink: we edit its target
+dest = dest.replace("\\", "/")           # Windows: forward slashes work in Git Bash and match the paths bash prints
 disabled = {x[:-3] if x.endswith(".sh") else x for x in os.environ.get("KIT_DISABLED", "").replace(",", " ").split()}
 data = {}
 if os.path.exists(settings):
@@ -101,7 +102,7 @@ if not isinstance(hooks, dict):
 marker = os.path.join(dest, "hooks") + os.sep
 added = removed = skipped = 0
 for event, matcher, name in WIRING:
-    cmd = "bash " + shlex.quote(os.path.join(dest, "hooks", name))
+    cmd = "bash " + shlex.quote(dest + "/hooks/" + name)
     if name[:-3] in disabled:
         for g in hooks.get(event, []):
             if isinstance(g, dict) and isinstance(g.get("hooks"), list):

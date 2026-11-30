@@ -36,7 +36,8 @@ _fire() {
   printf '%s' "$2" | KIT_STATE_DIR="$DOC_TMP/state" KIT_DISABLED_HOOKS="" bash "$HERE/../hooks/$1.sh" >/dev/null 2>&1 || rc=$?
   echo "$rc"
 }
-_pj() { python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1]},"cwd":sys.argv[2]}))' "$1" "${2:-/}"; }
+# the command text goes in on stdin: as an argument Git Bash would rewrite a leading /path into a Windows path
+_pj() { printf '%s' "$1" | python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.stdin.read()},"cwd":sys.argv[1]}))' "${2:-/}"; }
 _wj() { python3 -I -c 'import json,sys; print(json.dumps({"tool_name":sys.argv[1],"tool_input":{"file_path":sys.argv[2]},"session_id":sys.argv[3]}))' "$@"; }
 _check() { # <hook> <bad-json> <good-json>
   local bad good
@@ -180,13 +181,16 @@ cmd_config() {
   echo "$f"
 }
 
+# kit_name_ok <name>: only [a-z0-9-] (byte-wise: in some locales [a-z] also matches capitals), so a name can never escape bin/
+kit_name_ok() { [ -n "$1" ] && ! printf '%s' "$1" | LC_ALL=C grep -q '[^a-z0-9-]'; }
+
 # kit_extra_commands: one "name<TAB>summary" line per bin/kit-<name> (the dispatcher's extension point)
 kit_extra_commands() {
   local f n s
   for f in "$HERE"/kit-*; do
     [ -f "$f" ] || continue
     n="${f##*/kit-}"
-    case "$n" in *[!a-z0-9-]*|'') continue ;; esac
+    kit_name_ok "$n" || continue
     s="$(sed -n 's/^# kit-summary: *//p' "$f" | head -n 1)"
     printf '%s\t%s\n' "$n" "${s:-(no summary)}"
   done
@@ -214,8 +218,6 @@ case "$sub" in
   help|-h|--help) cmd_help ;;
   *)
     # a name made only of [a-z0-9-] can never escape bin/ (no slash, no dot-dot)
-    case "$sub" in *[!a-z0-9-]*|'') ;; *)
-      if [ -f "$HERE/kit-$sub" ]; then exec bash "$HERE/kit-$sub" "$@"; fi ;;
-    esac
+    if kit_name_ok "$sub" && [ -f "$HERE/kit-$sub" ]; then exec bash "$HERE/kit-$sub" "$@"; fi
     echo "kit: unknown command '$sub' (try: kit help)" >&2; exit 2 ;;
 esac

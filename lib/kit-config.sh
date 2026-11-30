@@ -16,16 +16,24 @@
 
 KIT_VERSION="0.2.0"; export KIT_VERSION
 
-# Git Bash on Windows: `python3` is often absent or only a Microsoft Store stub that prints a prompt and exits 9009.
-# When it does not run, point `python3` at `python` / `py` for this shell and its children (exported function).
+# Git Bash on Windows. Two differences would otherwise break every `python3 ... | read` pipeline in the kit:
+#   - `python3` is often missing, or only a Microsoft Store stub that prints a prompt and exits 9009
+#   - native Windows Python writes text with CRLF line endings, which bash reads as part of the value ("-\r" is not "-")
+# So `python3` becomes a function (exported to child bash processes) that runs the first interpreter that works
+# (python3, python, py), drops every CR from its stdout and keeps its exit status. KIT_BASH is the bash running us, for
+# a Python child that must start `bash` (the `bash` on PATH can be the WSL launcher).
 case "${OSTYPE:-}" in
   msys*|cygwin*|win32*)
-    if ! python3 -c 'import sys' >/dev/null 2>&1; then
-      for _kp in python py; do
-        if "$_kp" -c 'import sys' >/dev/null 2>&1; then KIT_PYTHON="$_kp"; export KIT_PYTHON; python3() { "$KIT_PYTHON" "$@"; }; export -f python3; break; fi
-      done
-      unset _kp
-    fi ;;
+    KIT_BASH="${KIT_BASH:-$BASH}"; export KIT_BASH
+    for _kp in python3 python py; do
+      if command -v "$_kp" >/dev/null 2>&1 && "$_kp" -c 'import sys' >/dev/null 2>&1; then
+        KIT_PYTHON="$_kp"; export KIT_PYTHON
+        python3() { local _o _rc; _o="$(command "$KIT_PYTHON" "$@"; printf 'x%s' "$?")"; _rc="${_o##*x}"; _o="${_o%x*}"; printf '%s' "${_o//$'\r'/}"; return "$_rc"; }
+        export -f python3
+        break
+      fi
+    done
+    unset _kp ;;
 esac
 
 # kit_conf_parse <file>: STRICT, non-executing reader for kit.conf. The file is data, never shell code: it is not

@@ -33,4 +33,4 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -d "$REPO" ] || { echo "kit pin-actions: no such directory: $REPO" >&2; exit 64; }
-FIX="$FIX" NESTED="$NESTED" exec python3 -I "$HERE/../lib/pin_actions.py" "$REPO"
+KIT_BASH="${KIT_BASH:-$BASH}" FIX="$FIX" NESTED="$NESTED" exec python3 -I "$HERE/../lib/pin_actions.py" "$REPO"

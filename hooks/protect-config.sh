@@ -52,7 +52,7 @@ def lc(p):
     return p.lower()          # always case-insensitive: a superset of what a case-sensitive volume would deny
 
 def norm(p, base):
-    p = os.path.expandvars(os.path.expanduser(p))
+    p = kitcmd.native(os.path.expandvars(os.path.expanduser(p)))
     if not os.path.isabs(p):
         p = os.path.join(base, p)
     return os.path.realpath(p)

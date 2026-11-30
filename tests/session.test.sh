@@ -7,13 +7,15 @@ payload() { python3 -I -c 'import json,sys; print(json.dumps({"session_id":sys.a
 hp() { CLAUDE_CODE_SESSION_ID="${1:-sess-a}" CLAUDE_PROJECT_DIR="$R" bash "$HO" "${@:2}"; }
 
 echo "handoff paths and ensure"
-assert_eq "$R/.handoff/sess-a.md" "$(hp sess-a path)" "the handoff is per session, inside the repo"
+np() { cygpath -m "$1" 2>/dev/null || printf %s "$1"; }   # Git Bash mixes /c/... and C:/... spellings of one path
+assert_eq "$(np "$R/.handoff/sess-a.md")" "$(np "$(hp sess-a path)")" "the handoff is per session, inside the repo"
 hp sess-a ensure; assert_file "$R/.handoff/sess-a.md" "ensure creates the template"
 for sec in "## Goal" "## Current state" "## Done" "## In progress" "## Left to do"; do assert_contains "$(cat "$R/.handoff/sess-a.md")" "$sec" "template has $sec"; done
 echo "MY STATE" >> "$R/.handoff/sess-a.md"; hp sess-a ensure
 assert_contains "$(cat "$R/.handoff/sess-a.md")" "MY STATE" "ensure never clobbers an existing handoff"
 assert_eq "$HOME/.claude/handoff/sess-a.md" "$(CLAUDE_CODE_SESSION_ID=sess-a CLAUDE_PROJECT_DIR="$T" bash "$HO" path)" "outside a repo it lives in ~/.claude/handoff"
-case "$(hp '../../evil' path)" in "$R/.handoff/"*"/"*) bad "a hostile session id escaped the directory" ;; "$R/.handoff/"*.md) ok "a hostile session id is sanitised to a plain file name" ;; *) bad "unexpected path" ;; esac
+hp_evil="$(np "$(hp '../../evil' path)")"; hp_root="$(np "$R/.handoff")/"
+case "$hp_evil" in "$hp_root"*/*) bad "a hostile session id escaped the directory" ;; "$hp_root"*.md) ok "a hostile session id is sanitised to a plain file name" ;; *) bad "unexpected path $hp_evil" ;; esac
 
 echo "handoff menu"
 printf '# H\n\n## Goal\nship the billing page\n\n## Done\n' > "$R/.handoff/sess-b.md"

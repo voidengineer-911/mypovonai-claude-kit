@@ -7,6 +7,7 @@ Tokens are compared for EQUALITY, never substring-matched, so `git commit -m "no
 
 Every function raises ValueError on an unparseable command; callers fail OPEN on it.
 """
+import os
 import re
 import shlex
 
@@ -126,3 +127,13 @@ def git(seg):
     if i >= len(args):
         return None
     return dirs, args[i], args[i + 1:]
+
+
+def native(p):
+    """Windows (Git Bash): a command typed in bash names C:\\Users\\x as /c/Users/x; native Python needs C:/Users/x.
+    Elsewhere (and for every other path) the argument is returned unchanged."""
+    if os.name == "nt":
+        m = re.match(r"^/([A-Za-z])(/.*)?$", p)
+        if m:
+            return m.group(1).upper() + ":" + (m.group(2) or "/")
+    return p

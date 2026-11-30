@@ -35,7 +35,7 @@ def git(args, where):
     return r.stdout.strip() if r.returncode == 0 else None
 
 def resolve(base, p):
-    p = os.path.expanduser(p)
+    p = kitcmd.native(os.path.expanduser(p))
     return p if os.path.isabs(p) else os.path.join(base, p)
 
 for seg in segs:

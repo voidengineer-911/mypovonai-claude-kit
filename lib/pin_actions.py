@@ -63,7 +63,7 @@ def resolve(owner_repo, ref):
         return cache[key]
     cmd = ["gh", "api", "repos/%s/commits/%s" % (owner_repo, ref), "--jq", ".sha"]
     if os.name == "nt":  # native Windows Python cannot exec a shell-script `gh`; Git Bash can
-        cmd = ["bash", "-c", 'exec gh "$@"', "gh"] + cmd[1:]
+        cmd = [os.environ.get("KIT_BASH", "bash"), "-c", 'exec gh "$@"', "gh"] + cmd[1:]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True)
     except OSError as e:

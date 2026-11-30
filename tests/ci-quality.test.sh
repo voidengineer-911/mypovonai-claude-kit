@@ -3,6 +3,7 @@
 . "$(dirname "$0")/lib.sh"
 if ! command -v node >/dev/null 2>&1; then skip "node is not installed: ci/ scripts not tested"; finish; exit $?; fi
 AR="$ROOT/ci/ai-review"; PQ="$ROOT/ci/pr-quality"
+PQN="$(cygpath -m "$PQ" 2>/dev/null || printf %s "$PQ")"   # a path inside node -e code is not rewritten by Git Bash
 nl() { printf '%s\n' "$@"; }
 tab() { printf '%s\t%s\n' "$1" "$2"; }
 
@@ -86,7 +87,7 @@ assert_eq 1 "$(rv true)" "an empty model result fails closed"
 
 echo "pr-body-check"
 node --input-type=module -e '
-import { checkPrBody, closedIssues, isTestFile } from "'"$PQ"'/pr-body-check.mjs";
+import { checkPrBody, closedIssues, isTestFile } from "'"$PQN"'/pr-body-check.mjs";
 const good = "## Verified\nran the suite, 12 pass\n\n## Not verified\nthe mobile flow\n\n## Risk if wrong\nnothing is lost; revert is one commit\n";
 let n = 0, bad = (m) => { console.log("FAIL " + m); n++; };
 const eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) bad(m + " got " + JSON.stringify(a)); else console.log("  ok   " + m); };
