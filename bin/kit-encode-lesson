@@ -34,7 +34,7 @@ while [ $# -gt 0 ]; do
 done
 if [ -n "$TRY" ]; then
   [ "${#POS[@]}" -eq 2 ] || { echo "usage: kit encode-lesson --try <candidate.json> <dir>" >&2; exit 2; }
-  exec python3 -I "$HERE/../lib/encode_lesson.py" try "${POS[0]}" "${POS[1]}"
+  python3 -I "$HERE/../lib/encode_lesson.py" try "${POS[0]}" "${POS[1]}"; exit $?
 fi
 if [ -z "$LESSON" ]; then
   [ "${#POS[@]}" -eq 1 ] || { echo "usage: kit encode-lesson <lesson.md> | --text \"lesson\"" >&2; exit 2; }

@@ -33,4 +33,5 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$DIR" ] || { echo "kit check-originality: --dir is required" >&2; exit 64; }
 [ -d "$DIR" ] || { echo "kit check-originality: no such directory: $DIR" >&2; exit 64; }
-DIR="$DIR" FAIL_AT="$FAIL_AT" WARN_AT="$WARN_AT" TOP="$TOP" EXCLUDES="$EXCLUDES" ENTITIES="$ENTITIES" exec python3 -I "$HERE/../lib/check_originality.py"
+DIR="$DIR" FAIL_AT="$FAIL_AT" WARN_AT="$WARN_AT" TOP="$TOP" EXCLUDES="$EXCLUDES" ENTITIES="$ENTITIES" python3 -I "$HERE/../lib/check_originality.py"
+exit $?

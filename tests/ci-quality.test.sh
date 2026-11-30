@@ -3,7 +3,7 @@
 . "$(dirname "$0")/lib.sh"
 if ! command -v node >/dev/null 2>&1; then skip "node is not installed: ci/ scripts not tested"; finish; exit $?; fi
 AR="$ROOT/ci/ai-review"; PQ="$ROOT/ci/pr-quality"
-PQN="$(cygpath -m "$PQ" 2>/dev/null || printf %s "$PQ")"   # a path inside node -e code is not rewritten by Git Bash
+PQN="$PQ"; command -v cygpath >/dev/null 2>&1 && PQN="file:///$(cygpath -m "$PQ")"   # node -e code: Git Bash does not rewrite a path in it, and ESM wants a file URL on Windows
 nl() { printf '%s\n' "$@"; }
 tab() { printf '%s\t%s\n' "$1" "$2"; }
 

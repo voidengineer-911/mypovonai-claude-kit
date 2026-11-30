@@ -14,7 +14,7 @@ assert_file "$K/bin/new-task-worktree.sh" "bin copied"
 assert_file "$K/lib/kit-config.sh" "lib copied"
 assert_file "$K/hooks/block-no-verify.sh" "hooks copied"
 assert_file "$K/kit.conf" "kit.conf created"
-assert_eq 14 "$(find "$HOME/.claude/skills" -maxdepth 1 -type l | wc -l | tr -d ' ')" "14 skills linked"
+if is_windows; then assert_eq 14 "$(find "$HOME/.claude/skills" -maxdepth 2 -name .kit-copy | wc -l | tr -d ' ')" "14 skills installed (copied, marked with .kit-copy)"; else assert_eq 14 "$(find "$HOME/.claude/skills" -maxdepth 1 -type l | wc -l | tr -d ' ')" "14 skills linked"; fi
 assert_file "$HOME/.claude/skills/blast-radius/SKILL.md" "a linked skill resolves"
 assert_exit 0 "settings.json is valid JSON" python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$S"
 echo "# my edit" >> "$K/kit.conf"

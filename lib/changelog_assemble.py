@@ -4,6 +4,8 @@ import os
 import re
 import sys
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(newline="\n")   # Windows: no CRLF in what bash reads
 root, mode, rel = sys.argv[1:4]
 fdir = os.path.join(root, "changelog.d")
 cl = os.path.join(root, "CHANGELOG.md")

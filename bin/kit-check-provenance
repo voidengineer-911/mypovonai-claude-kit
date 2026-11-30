@@ -47,4 +47,5 @@ if [ ! -f "$P" ]; then
   echo "  cannot be synced safely: nobody can say what it came from. Create it with: kit check-provenance --init" >&2
   exit 2
 fi
-exec python3 -I "$HERE/../lib/check_provenance.py" "$REPO" "$P" "$SCOPE"
+python3 -I "$HERE/../lib/check_provenance.py" "$REPO" "$P" "$SCOPE"
+exit $?

@@ -33,4 +33,5 @@ if [ "${#sets[@]}" -eq 0 ]; then
   [ -f "$HOME/.claude/settings.json" ] && sets+=("$HOME/.claude/settings.json")
   for d in "${dirs[@]}"; do [ -f "$d/hooks/hooks.json" ] && sets+=("$d/hooks/hooks.json"); done
 fi
-IGNORE="$ignore" exec python3 -I "$HERE/../lib/dead_gate.py" "${#dirs[@]}" "${dirs[@]}" "${sets[@]+"${sets[@]}"}"
+IGNORE="$ignore" python3 -I "$HERE/../lib/dead_gate.py" "${#dirs[@]}" "${dirs[@]}" "${sets[@]+"${sets[@]}"}"
+exit $?

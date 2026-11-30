@@ -12,4 +12,5 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/args.sh
 . "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
-exec python3 -I "$HERE/../lib/statusline.py" "$@"
+python3 -I "$HERE/../lib/statusline.py" "$@"
+exit $?
