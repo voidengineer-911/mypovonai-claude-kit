@@ -1,5 +1,4 @@
 ---
-disable-model-invocation: true
 name: neon-postgres-ops
 description: Neon Postgres operational traps. Use when writing or reviewing a DATABASE_URL/DIRECT_URL for a Neon-backed project, writing test setup/teardown code (TRUNCATE, migrate reset), configuring a CI job's database, wrapping a Prisma Serializable transaction, diagnosing "auth broken for everyone" / P2024 / P2028 / P2034 / 42P05, setting up or auditing backups and recovery, or touching Neon branches, PITR or connection pooling. Load it BEFORE writing the code.
 ---

@@ -23,13 +23,14 @@ _kit_on_exit() {
     local why
     case "$_kit_gate_name" in
       block-git-add-all) why="mass staging (add-all form)" ;;
-      block-no-verify) why="git hook bypass (--no-verify / -n / hooksPath)" ;;
+      block-no-verify) why="git hook bypass (--no-verify / -n / hooksPath / skip env)" ;;
+      block-destructive) why="destructive command (force push / reset --hard / clean -fdx / rm -rf root)" ;;
       block-pkill-pattern) why="kill by name, or lock around git push" ;;
       block-root-checkout-commit) why="commit on a root checkout (main/master)" ;;
       block-stash-pop) why="shared-stash command (pop / bare stash / clear)" ;;
       block-worktree-install) why="per-worktree install while a clone cache exists" ;;
       block-handoff-clobber) why="write to another session's handoff file" ;;
-      protect-config) why="edit of a gate config or a kit/settings file" ;;
+      protect-config) why="write to a gate config or a kit/settings file" ;;
       *) why="denied" ;;
     esac
     kit_denylog "$_kit_gate_name" "$why"

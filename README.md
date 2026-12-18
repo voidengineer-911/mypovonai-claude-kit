@@ -2,7 +2,7 @@
 
 Run 5 Claude Code agents on one repo without them committing on each other's branch, filling your disk with node_modules, or deleting your work.
 
-10 hooks that block the classic agent mistakes (git add -A, --no-verify, pkill -f, stash pop) + one worktree per task with APFS-cloned deps (0.2 GB instead of 2.3 GB). Plain bash, no daemon, nothing phones home. macOS and Linux.
+9 guard hooks that block the classic agent mistakes (git add -A, --no-verify, force-push, rm -rf, pkill -f, stash pop) plus 2 helper hooks, and one worktree per task with APFS-cloned deps (0.2 GB instead of 2.3 GB). Plain bash, no daemon, nothing phones home. macOS and Linux.
 
 ![kit demo: a worktree with cloned dependencies, an agent mistake blocked, kit stats](docs/demo.gif)
 
@@ -14,7 +14,8 @@ Run 5 Claude Code agents on one repo without them committing on each other's bra
 | Six agent worktrees each run `npm ci`, ~2.3 GB apiece, and the disk fills | `wt-deps.sh` APFS-clones a cached `node_modules` (~0.2 GB, seconds); `block-worktree-install` redirects a bare `npm ci` to it |
 | A tidy-up script deletes a brand-new or half-finished worktree | `worktree-cleanup.sh` / `workspace-hygiene.sh` remove only trees that are **merged and clean**; dirty, new, unmerged trees (and ignored `.env*` files) are reported, never deleted |
 | An agent runs `git add -A`, `--no-verify`, kill-by-name, `git stash pop` | one PreToolUse hook each |
-| An agent turns a red run green by loosening `tsconfig.json` or `.eslintrc` | `protect-config` blocks edits to an existing gate config |
+| An agent "cleans up" with `git push --force`, `git reset --hard`, `git clean -fdx` or `rm -rf` of the wrong directory | `block-destructive` denies it and names the safe form (`--force-with-lease`, `reset --keep`, `clean -n`) |
+| An agent turns a red run green by loosening `tsconfig.json` or `.eslintrc` | `protect-config` blocks edits to an existing gate config, by file tool or by shell |
 
 The ~0.2 GB vs ~2.3 GB figure was measured on the author's Mac, one Node monorepo. Your numbers will differ; measure with `du -sh`.
 
@@ -29,7 +30,7 @@ Requirements: `git`, `python3`, `bash`. macOS (APFS clones) or Linux (reflink cl
 /plugin install mypovonai-claude-kit@mypovonai
 ```
 
-(One step on Claude Code 2.1.275 or later: `/plugin install mypovonai-claude-kit --marketplace voidengineer-911/mypovonai-claude-kit`.) This registers the 10 hooks and the skills; no `install.sh`, no `settings.json` edits. Your settings live in `~/.claude/kit/kit.conf` (`kit config` creates it from the template). Do not also run `install.sh`: each guard would run twice (`kit doctor` warns).
+(One step on Claude Code 2.1.275 or later: `/plugin install mypovonai-claude-kit --marketplace voidengineer-911/mypovonai-claude-kit`.) This registers the 11 hooks (9 guards, 2 helpers) and the skills; no `install.sh`, no `settings.json` edits. Your settings live in `~/.claude/kit/kit.conf` (`kit config` creates it from the template). Do not also run `install.sh`: each guard would run twice (`kit doctor` warns).
 
 ### 2. Homebrew (the `kit` command; then wire it in)
 
@@ -55,20 +56,21 @@ Whichever way you installed: **`kit doctor`** checks the dependencies, that the 
 
 ### What changes after install
 
-These hooks are guard rails against common agent mistakes, not a sandbox against a deliberately malicious agent — a script, `python -c`, or a command built at run time is not inspected.
+These hooks are guard rails against common agent mistakes, not a sandbox against a deliberately malicious agent — a script file, `python -c`, or a command built at run time is not inspected. Wrappers are looked through: `bash -c "..."`, `sh -c`, `eval`, `sudo`, `env`, `xargs`, a heredoc fed to a shell and `$(...)` are checked like a plain command.
 
 These hooks start **denying** (the agent sees the reason and must do it the safe way):
 
 | Hook | Denies |
 |---|---|
-| `block-git-add-all` | `git add -A`, `--all`, `.`, `*` |
-| `block-no-verify` | `--no-verify`, `commit -n`, `-c core.hooksPath=...` |
+| `block-git-add-all` | `git add -A`, `--all` (and `--al`), `.`, `./`, `*`, `:/`, `..`, exclusion-only pathspecs (`git add -u` and `git commit -a` stage tracked files only and stay allowed) |
+| `block-no-verify` | `--no-verify` and abbreviations git accepts (`--no-veri`), `commit -n`, `core.hooksPath` via `-c`, `--config-env`, `git config` or `GIT_CONFIG_*`, and `HUSKY=0` / `HUSKY_SKIP_HOOKS` / `SKIP=` / `LEFTHOOK=0` on a git command |
+| `block-destructive` | `git push --force`/`-f`/`+ref`/`--mirror` (`--force-with-lease` is allowed), `git reset --hard`, `git checkout -f`/`switch --discard-changes`, `git checkout -- .`/`git restore .`, `git clean -f` with `-d`/`-x`/`-X`, `rm -r` of `/`, `~`, `.`, `..`, `*`, the repo root or a parent of these, or a `.git` directory |
 | `block-pkill-pattern` | `pkill`, `killall`, `flock`/`lockf` around `git push` |
 | `block-root-checkout-commit` | `git commit` in a repo's main checkout while on `main`/`master` |
 | `block-stash-pop` | `git stash pop`, bare `git stash`, `stash clear` |
 | `block-worktree-install` | a bare `npm ci`/`npm install` in a worktree **when the dependency cache already has this lockfile** |
 | `block-handoff-clobber` | writing another session's `handoff/<uuid>.md` |
-| `protect-config` | editing an **existing** lint/tsconfig/test/gitleaks config or `.gitignore`; **any** agent write to `kit.conf`, `~/.claude/kit/`, every `.claude/settings*.json` (user and project), the plugin copy (names compared case-insensitively; also `rm -rf ~/.claude`, `cp x ~/.claude/kit/`, `exec 3>file`; an unparseable command that mentions these is denied) |
+| `protect-config` | writing (file tools **or** shell: `>`, `tee`, `sed -i`, `cp`/`mv` onto, `rm`, `chmod`, `truncate`, `find -delete`, `git rm`) an **existing** lint/tsconfig/test/gitleaks/commitlint config, `.gitignore`, or a git hook in `.husky/` or `.git/hooks/`; **any** agent write to `kit.conf`, `~/.claude/kit/`, every `.claude/settings*.json` (user and project), the plugin copy (names compared case-insensitively; also `rm -rf ~/.claude`, `cp x ~/.claude/kit/`, `exec 3>file`; an unparseable command that mentions these is denied) |
 
 Two helpers act after a tool call: `post-worktree-deps` (clones dependencies into a new worktree) and `post-merge-auto-cleanup` (sweeps merged worktrees after `gh pr merge`); both only touch repos owned by an org you list in `KIT_TRUSTED_ORGS`, which is empty by default, so they do nothing until you opt in.
 
@@ -90,7 +92,7 @@ kit stats                      # what the guards blocked this week
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ mypovonai-claude-kit 0.1.0                               │
+│ mypovonai-claude-kit 0.2.0                               │
 │ blocked 7 agent mistakes in the last 7 days              │
 ├──────────────────────────────────────────────────────────┤
 │ block-git-add-all              4  ████████████████████   │
@@ -112,7 +114,7 @@ One file, `kit.conf`: projects dir, worktree dir, trusted GitHub orgs, dependenc
 | Area | Contents | Docs |
 |---|---|---|
 | `bin/` | `kit`, `new-task-worktree`, `wt-deps`, `worktree-cleanup`, `workspace-hygiene`, `sessions-live`, `blast-radius`, `notify-macos` | [docs/tools/](docs/tools/) |
-| `hooks/` | 8 PreToolUse guards, 2 PostToolUse helpers | [docs/tools/hooks.md](docs/tools/hooks.md) |
+| `hooks/` | 9 PreToolUse guards, 2 PostToolUse helpers | [docs/tools/hooks.md](docs/tools/hooks.md) |
 | `skills/` | 14 skills, below | [docs/tools/skills.md](docs/tools/skills.md) |
 | `tests/` | plain-bash suite: `bash tests/run.sh` | [CONTRIBUTING.md](CONTRIBUTING.md) |
 

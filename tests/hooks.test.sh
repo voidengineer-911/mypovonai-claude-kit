@@ -19,6 +19,14 @@ for c in 'git commit -m "do not use --no-verify"' 'git log -n 5' 'git commit -m 
   assert_eq 0 "$(run_hook block-no-verify "$(json_bash "$c")")" "allows: $c"
 done
 
+echo "block-destructive"
+for c in 'git push --force' 'git push -f origin main' 'git push origin +main' 'git reset --hard' 'git clean -fdx' 'git checkout -- .' 'git restore .' 'rm -rf /' 'rm -rf ~'; do
+  assert_eq 2 "$(run_hook block-destructive "$(json_bash "$c" "$T")")" "blocks: $c"
+done
+for c in 'git push --force-with-lease' 'git push origin main' 'git reset --soft HEAD~1' 'git clean -n -d' 'git restore src/a.ts' 'rm -rf ./node_modules' 'git commit -m "never git push --force"'; do
+  assert_eq 0 "$(run_hook block-destructive "$(json_bash "$c" "$T")")" "allows: $c"
+done
+
 echo "block-pkill-pattern"
 for c in 'pkill -f node' 'killall node' 'sudo pkill node' 'lockf /tmp/l git push' 'flock /tmp/l git push origin main'; do
   assert_eq 2 "$(run_hook block-pkill-pattern "$(json_bash "$c")")" "blocks: $c"

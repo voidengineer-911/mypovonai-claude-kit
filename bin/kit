@@ -18,7 +18,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { awk 'NR==1 && /^#!/ {next} /^#/ {sub(/^# ?/, ""); print; next} {exit}' "${BASH_SOURCE[0]}"; }
 
 # ── doctor ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-HOOKS_PRE="block-git-add-all block-no-verify block-pkill-pattern block-root-checkout-commit block-stash-pop block-worktree-install block-handoff-clobber protect-config"
+HOOKS_PRE="block-git-add-all block-no-verify block-destructive block-pkill-pattern block-root-checkout-commit block-stash-pop block-worktree-install block-handoff-clobber protect-config"
 HOOKS_POST="post-worktree-deps post-merge-auto-cleanup"
 QUIET=0; FAILS=0; WARNS=0
 _out() { [ "$QUIET" = 1 ] || printf '%s\n' "$*"; }
@@ -75,6 +75,7 @@ cmd_doctor() {
   trap "rm -rf '$DOC_TMP'" EXIT
   _check block-git-add-all "$(_pj 'git add -A')" "$(_pj 'git add src/a.ts')"
   _check block-no-verify "$(_pj 'git commit --no-verify -m x')" "$(_pj 'git commit -m x')"
+  _check block-destructive "$(_pj 'git push --force origin main')" "$(_pj 'git push --force-with-lease origin main')"
   _check block-pkill-pattern "$(_pj 'pkill -f node')" "$(_pj 'kill 4242')"
   _check block-stash-pop "$(_pj 'git stash pop')" "$(_pj 'git stash push -m wip')"
   local uuid_a=11111111-1111-1111-1111-111111111111 uuid_b=22222222-2222-2222-2222-222222222222

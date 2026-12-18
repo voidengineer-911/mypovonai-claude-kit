@@ -1,5 +1,4 @@
 ---
-disable-model-invocation: true
 name: railway-ops
 description: Railway deployment and operations traps. Use when deploying to Railway, debugging a build or crash loop, setting or deleting Railway env vars, writing or reviewing railway.json or a Dockerfile build config, redeploying from source or rolling back a service, diagnosing a stuck/WAITING deploy or a monorepo service deploying on unrelated changes, or reading Railway logs. Load it BEFORE running a `railway` command you have not run before.
 ---

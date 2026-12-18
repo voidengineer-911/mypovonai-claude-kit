@@ -7,12 +7,12 @@ pyget() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(
 
 echo "version + plugin packaging"
 v="$(bash "$KIT" --version)"
-assert_eq "kit 0.1.0" "$v" "kit --version"
-assert_eq "0.1.0" "$(pyget "$ROOT/.claude-plugin/plugin.json" 'd["version"]')" "plugin.json version matches"
-assert_eq "0.1.0" "$(pyget "$ROOT/.claude-plugin/marketplace.json" 'd["plugins"][0]["version"]')" "marketplace.json version matches"
+assert_eq "kit 0.2.0" "$v" "kit --version"
+assert_eq "0.2.0" "$(pyget "$ROOT/.claude-plugin/plugin.json" 'd["version"]')" "plugin.json version matches"
+assert_eq "0.2.0" "$(pyget "$ROOT/.claude-plugin/marketplace.json" 'd["plugins"][0]["version"]')" "marketplace.json version matches"
 assert_eq "mypovonai-claude-kit" "$(pyget "$ROOT/.claude-plugin/plugin.json" 'd["name"]')" "plugin name"
 assert_eq "mypovonai-claude-kit" "$(pyget "$ROOT/.claude-plugin/marketplace.json" 'd["plugins"][0]["name"]')" "marketplace entry name equals the manifest name"
-assert_eq 11 "$(pyget "$ROOT/hooks/hooks.json" 'sum(len(g["hooks"]) for ev in d["hooks"].values() for g in ev)')" "hooks.json wires 11 entries (10 hooks, protect-config on two matchers)"
+assert_eq 12 "$(pyget "$ROOT/hooks/hooks.json" 'sum(len(g["hooks"]) for ev in d["hooks"].values() for g in ev)')" "hooks.json wires 12 entries (11 hooks, protect-config on two matchers)"
 missing=0
 for n in $(pyget "$ROOT/hooks/hooks.json" '" ".join(h["command"].split("/hooks/")[1].rstrip("\"") for ev in d["hooks"].values() for g in ev for h in g["hooks"])'); do
   [ -f "$ROOT/hooks/$n" ] || { missing=1; echo "missing hook file $n"; }
@@ -24,7 +24,23 @@ inst="$(grep -oE '"[a-z][a-z-]*\.sh"' "$ROOT/install.sh" | tr -d '"' | sort | tr
 plug="$(pyget "$ROOT/hooks/hooks.json" '" ".join(sorted(h["command"].split("/hooks/")[1].rstrip("\"") for ev in d["hooks"].values() for g in ev for h in g["hooks"]))')"
 assert_eq "$(printf '%s' "$plug" | tr ' ' '\n' | sort | tr '\n' ' ')" "$inst" "install.sh and hooks.json wire the same hook files"
 n_skills=$(find "$ROOT/skills" -mindepth 2 -maxdepth 2 -name SKILL.md | wc -l | tr -d ' ')
-assert_eq 14 "$n_skills" "14 skills ship (README and plugin description say so)"
+assert_eq 14 "$n_skills" "14 skills ship"
+# the counts in the descriptions are checked against what ships, so they cannot drift again
+n_guard=$(pyget "$ROOT/hooks/hooks.json" 'len({h["command"] for g in d["hooks"]["PreToolUse"] for h in g["hooks"]})')
+n_help=$(pyget "$ROOT/hooks/hooks.json" 'len({h["command"] for g in d["hooks"]["PostToolUse"] for h in g["hooks"]})')
+assert_eq "9 2" "$n_guard $n_help" "9 guard hooks (PreToolUse) and 2 helpers (PostToolUse) ship"
+for f in "$ROOT/.claude-plugin/plugin.json" "$ROOT/.claude-plugin/marketplace.json" "$ROOT/README.md"; do
+  assert_contains "$(cat "$f")" "$n_skills skills" "$(basename "$f") says $n_skills skills"
+  assert_contains "$(cat "$f")" "$n_guard guard" "$(basename "$f") says $n_guard guard hooks"
+  case "$(cat "$f")" in *"10 hooks"*|*"11 skills"*) bad "$(basename "$f") still has a stale count" ;; *) ok "$(basename "$f") has no stale count" ;; esac
+done
+
+# a skill whose description says to load it BEFORE acting must be model-invocable (it was manual-only until 0.2.0)
+stuck=""
+for f in "$ROOT"/skills/*/SKILL.md; do
+  if grep -q '^disable-model-invocation: true' "$f" && grep -q 'BEFORE' "$f"; then stuck="$stuck $(basename "$(dirname "$f")")"; fi
+done
+assert_eq "" "$stuck" "no skill asks to be loaded BEFORE acting while blocking model invocation"
 
 echo "denial log"
 export KIT_STATE_DIR="$T/dstate"; rm -rf "$KIT_STATE_DIR"
@@ -39,9 +55,12 @@ run_hook block-git-add-all "$(json_bash 'git add src/a.ts' "$T")" >/dev/null
 assert_eq 1 "$(wc -l < "$KIT_STATE_DIR/denials.log" | tr -d ' ')" "an allowed command logs nothing"
 run_hook block-stash-pop "$(json_bash 'git stash pop' "$T")" >/dev/null
 run_hook block-no-verify "$(json_bash 'git commit --no-verify' "$T")" >/dev/null
-assert_eq 3 "$(wc -l < "$KIT_STATE_DIR/denials.log" | tr -d ' ')" "every hook that denies logs"
+run_hook block-destructive "$(json_bash 'git push --force' "$T")" >/dev/null
+assert_eq 4 "$(wc -l < "$KIT_STATE_DIR/denials.log" | tr -d ' ')" "every hook that denies logs"
+assert_eq block-destructive "$(tail -n 1 "$KIT_STATE_DIR/denials.log" | cut -f2)" "block-destructive logs under its own name"
+case "$(tail -n 1 "$KIT_STATE_DIR/denials.log")" in *force*) ok "its reason is a fixed phrase" ;; *) bad "block-destructive reason missing" ;; esac
 KIT_DISABLED_HOOKS=block-stash-pop run_hook block-stash-pop "$(json_bash 'git stash pop' "$T")" >/dev/null
-assert_eq 3 "$(wc -l < "$KIT_STATE_DIR/denials.log" | tr -d ' ')" "a disabled hook logs nothing"
+assert_eq 4 "$(wc -l < "$KIT_STATE_DIR/denials.log" | tr -d ' ')" "a disabled hook logs nothing"
 
 echo "kit stats"
 seed() { # <days-ago> <hook> <count>
@@ -70,6 +89,7 @@ HOME="$T/home" bash "$ROOT/install.sh" >/dev/null 2>&1
 out="$(bash "$KIT" doctor 2>&1)"; rc=$?
 assert_eq 0 "$rc" "doctor passes after install.sh (every guard fires)"
 assert_contains "$out" "block-no-verify blocks the bad input" "doctor reports each guard"
+assert_contains "$out" "block-destructive blocks the bad input" "doctor checks block-destructive too"
 printf '%s\tblock-stash-pop\tshared-stash\tproj\n' "2026-11-01T00:00:00Z" >> "$KIT_STATE_DIR/denials.log"
 assert_contains "$(bash "$KIT" doctor 2>&1)" "block-stash-pop" "doctor prints recent denials"
 # a hook that stopped working is caught: a copy of the kit whose add-all guard allows everything
