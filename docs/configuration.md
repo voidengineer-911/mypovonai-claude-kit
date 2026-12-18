@@ -15,7 +15,7 @@ All settings live in `kit.conf`. `install.sh` (or `kit config`, for plugin and H
 | `KIT_DEPS_CACHE` | `~/.cache/wt-deps` | Dependency cache. Must share an APFS volume with the worktrees for clones. |
 | `KIT_STATE_DIR` | `~/.claude/kit/state` | Locks, queues and the post-merge log. |
 | `KIT_MIN_FREE_GB` | `30` | `new-task-worktree.sh` refuses below this much free space; `WT_OVERRIDE=1` ignores it once. |
-| `KIT_VERSION` | `0.1.0` | Read only (set by the loader; `kit --version`). |
+| `KIT_VERSION` | `0.2.0` | Read only (set by the loader; `kit --version`). |
 | `KIT_DISABLED_HOOKS` | empty | Hooks to switch off, comma separated, names without `.sh`. Honoured at runtime by every hook and by `install.sh`. |
 | `KIT_PARK_ROOTS` | `0` | `1` lets `worktree-cleanup.sh` park each root checkout on its default branch. |
 | `KIT_NOTIFY_CMD` | empty | Alert command. Empty prints `[title] body` to stdout. |

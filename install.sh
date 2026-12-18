@@ -82,6 +82,7 @@ if os.path.exists(settings):
 WIRING = [
     ("PreToolUse", "Bash", "block-git-add-all.sh"),
     ("PreToolUse", "Bash", "block-no-verify.sh"),
+    ("PreToolUse", "Bash", "block-destructive.sh"),
     ("PreToolUse", "Bash", "block-pkill-pattern.sh"),
     ("PreToolUse", "Bash", "block-root-checkout-commit.sh"),
     ("PreToolUse", "Bash", "block-stash-pop.sh"),

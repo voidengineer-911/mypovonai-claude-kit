@@ -11,7 +11,7 @@ The single entry point. Every subcommand is a thin wrapper over a tool in `bin/`
 | `kit doctor [--quiet]` | dependencies, hook registration, every guard fires; exit 1 on a problem |
 | `kit stats [--days N]` | what the guards blocked (default 7 days) |
 | `kit config` | create `~/.claude/kit/kit.conf` from the template if missing, print its path |
-| `kit --version` | `kit 0.1.0` |
+| `kit --version` | `kit 0.2.0` |
 
 ## kit doctor
 
@@ -26,7 +26,7 @@ The single entry point. Every subcommand is a thin wrapper over a tool in `bin/`
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ mypovonai-claude-kit 0.1.0                               │
+│ mypovonai-claude-kit 0.2.0                               │
 │ blocked 7 agent mistakes in the last 7 days              │
 ├──────────────────────────────────────────────────────────┤
 │ block-git-add-all              4  ████████████████████   │

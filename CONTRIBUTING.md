@@ -32,6 +32,7 @@ Because `protect-config` denies agent writes to any file named `kit.conf` (inclu
 
 ## Adding a hook
 
-1. Put it in `hooks/<name>.sh` with a `# claude-hook: PreToolUse` (or `PostToolUse`) line, and source `lib/hook-gate.sh` right after `set -uo pipefail` so `KIT_DISABLED_HOOKS` works.
-2. Add its entry to the `WIRING` table in `install.sh`.
-3. Add cases to `tests/hooks.test.sh` and a row to `docs/tools/hooks.md`.
+1. Put it in `hooks/<name>.sh` with a `# claude-hook: PreToolUse` (or `PostToolUse`) line, and source `lib/hook-gate.sh` right after `set -uo pipefail` so `KIT_DISABLED_HOOKS` works. Give it a fixed denial-log reason in the `case` in `lib/hook-gate.sh`.
+2. Register it in `hooks/hooks.json` (plugin) and in the `WIRING` table in `install.sh`; `tests/kit.test.sh` checks the two agree. `uninstall.sh` removes every entry under the kit's hooks directory, so it needs nothing.
+3. Add a synthetic bad/good pair to `cmd_doctor` in `bin/kit` (and the name to `HOOKS_PRE` / `HOOKS_POST`).
+4. Add cases to `tests/hooks.test.sh`, a row to `docs/tools/hooks.md` and the README guard table, and update the hook counts in README, `plugin.json` and `marketplace.json` (`tests/kit.test.sh` checks them).

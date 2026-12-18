@@ -14,7 +14,7 @@
 #   kit_owner_trusted <owner>   0 when <owner> is listed in $KIT_TRUSTED_ORGS (case-insensitive)
 #   _ut <secs> <cmd...>         run a command under a hard wall clock (124 on timeout)
 
-KIT_VERSION="0.1.0"; export KIT_VERSION
+KIT_VERSION="0.2.0"; export KIT_VERSION
 
 # kit_conf_parse <file>: STRICT, non-executing reader for kit.conf. The file is data, never shell code: it is not
 # sourced, nothing in it is expanded or run. Accepted lines are `KEY=value` where KEY is one of KIT_CONF_KEYS;
