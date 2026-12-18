@@ -94,7 +94,9 @@ for c in 'rm -rf /' 'rm -fr /' 'rm -r -f /' 'rm -Rf /*' 'rm --recursive --force 
          'rm -rf ~' 'rm -rf ~/' 'rm -rf ~/*' 'rm -rf $HOME' 'rm -rf "${HOME}"' 'rm -rf $HOME/..' \
          'rm -rf .' 'rm -rf ./' 'rm -rf ..' 'rm -rf ../' 'rm -rf *' 'rm -rf ./*' 'rm -rf .*' "rm -rf $repo" "rm -rf $repo/.git" \
          'rm -rf ../.git' "rm -rf $KIT_PROJECTS_DIR" 'rm -rf "$UNSET_KIT_TEST_VAR/"' 'rm -rf "$UNSET_KIT_TEST_VAR"/*' \
-         'D=..; rm -rf $D' 'export D=/; rm -rf "$D"' 'cd / && rm -rf tmp' 'find . | xargs rm -rf /' 'sh -c "rm -rf ~"'; do
+         'D=..; rm -rf $D' 'export D=/; rm -rf "$D"' 'cd / && rm -rf tmp' 'find . | xargs rm -rf /' 'sh -c "rm -rf ~"' \
+         'rm -rf /usr' 'rm -rf /etc/' 'rm -rf /tmp' 'cd / && rm -rf usr' 'cd /tmp && rm -rf ..' \
+         "cd / && rm -rf $repo/sub" "cd /tmp && rm -rf $repo"; do
   deny block-destructive "$c" "$repo/sub"
 done
 for c in 'rm -rf ./node_modules' 'rm -rf node_modules' 'rm -rf node_modules/*' 'rm -rf build dist' 'rm -rf /tmp/kit-scratch-x' \

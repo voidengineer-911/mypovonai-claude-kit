@@ -18,7 +18,8 @@
 #   git clean -f together with -d, -x or -X                   git clean -n -d to preview, then remove named paths
 #                                                             (a dry run -n and plain `git clean -f` are allowed)
 #   rm -r / -R / --recursive (any flag order) whose target    rm -rf ./node_modules: name the subdirectory
-#     is /, your home or a parent of it, the current
+#     is /, a top-level directory (/tmp, /usr, /etc...),
+#     your home or a parent of it, the current or starting
 #     directory or a parent of it (., .., *, ./*, .*), the
 #     repository root or a parent of it, or a .git directory
 #
@@ -48,6 +49,7 @@ try:
 except Exception:
     sys.exit(0)
 cwd = d.get("cwd") or os.getcwd()
+START = os.path.realpath(cwd)                          # where the session works; a later `cd` does not unprotect it
 HOME = os.path.realpath(os.path.expanduser("~"))
 
 def deny(what, instead):
@@ -65,15 +67,20 @@ def contains(outer, inner):
     """True when inner is outer or lies below it."""
     return inner == outer or inner.startswith(outer.rstrip("/") + "/")
 
-_top = []
+_top = {}
 def repo_top(where):
-    if not _top:
+    if where not in _top:
         try:
             r = subprocess.run(["git", "-C", where, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=5)
-            _top.append(os.path.realpath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else "")
+            _top[where] = os.path.realpath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else ""
         except Exception:
-            _top.append("")
-    return _top[0]
+            _top[where] = ""
+    return _top[where]
+
+def top_level(p):
+    """True for a directory directly under / (/tmp, /usr, /etc, /home, /Users...). macOS keeps /tmp, /var and /etc
+    as links into /private, so /private/<x> counts too."""
+    return os.path.dirname(p) == "/" or os.path.dirname(p) == "/private"
 
 def rm_danger(target, variables):
     env = dict(os.environ); env.update(variables)
@@ -91,17 +98,22 @@ def rm_danger(target, variables):
             if base.endswith("/*") or base.endswith("/.*"):
                 base = base.rsplit("/", 1)[0] or "/"; continue
             break
-        r = os.path.realpath(resolve(cwd, base))
+        p = resolve(cwd, base)
+        r = os.path.realpath(p)
         here = os.path.realpath(cwd)
-        if r == "/":
+        if r == "/" or p == "/":
             return "the filesystem root"
+        if (top_level(p) or top_level(r)) and os.path.lexists(p):   # a missing /build is nothing to delete
+            return "a top-level system directory"
         if contains(r, HOME):
             return "your home directory" + ("" if r == HOME else " (a parent of it)")
-        if contains(r, here):
-            return "the current directory" + ("" if r == here else " (a parent of it)")
-        top = repo_top(here)
-        if top and contains(r, top):
-            return "the repository root" + ("" if r == top else " (a parent of it)")
+        for w in dict.fromkeys((here, START)):
+            if contains(r, w):
+                return "the current directory" + ("" if r == w else " (a parent of it)")
+        for w in dict.fromkeys((here, START)):
+            top = repo_top(w)
+            if top and contains(r, top):
+                return "the repository root" + ("" if r == top else " (a parent of it)")
         if os.path.basename(r) == ".git":
             return "a .git directory (the repository history)"
     return None
