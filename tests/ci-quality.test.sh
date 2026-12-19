@@ -49,8 +49,11 @@ globalThis.fetch = async () => ({
   text: async () => ''
 });
 MOCK_JS
+# ESM preloads take a file URL. Let native Node encode its native path so
+# both Windows drive letters and characters such as spaces are valid.
+MOCK_URL="$(node -p 'require("node:url").pathToFileURL(process.argv[1]).href' "$MOCK")"
 rv() { # <FAIL_CLOSED> ; reads $OUT ; prints exit code
-  GITHUB_TOKEN=t GITHUB_REPOSITORY=o/r PR_NUMBER=1 HEAD_SHA=abc CLAUDE_OUTPUT="$OUT" GITHUB_OUTPUT="$T/gh-output" GITHUB_API_URL=http://127.0.0.1:9 FAIL_CLOSED="$1" node --import "$MOCK" "$AR/review.mjs" >/dev/null 2>&1; echo $?; }
+  GITHUB_TOKEN=t GITHUB_REPOSITORY=o/r PR_NUMBER=1 HEAD_SHA=abc CLAUDE_OUTPUT="$OUT" GITHUB_OUTPUT="$T/gh-output" GITHUB_API_URL=http://127.0.0.1:9 FAIL_CLOSED="$1" node --import "$MOCK_URL" "$AR/review.mjs" >/dev/null 2>&1; echo $?; }
 env_json() { python3 -I -c 'import json,sys; print(json.dumps({"result": sys.argv[1]}))' "$1" > "$OUT"; }
 : > "$T/gh-output"
 env_json '{"summary":"ok","findings":[{"file":"a.ts","line":1,"severity":"warning","category":"slop","comment":"x"}]}'
