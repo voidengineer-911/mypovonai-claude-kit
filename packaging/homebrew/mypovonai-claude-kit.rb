@@ -1,10 +1,10 @@
 # Homebrew formula template for the project tap (file name there: mypovonai-claude-kit.rb).
-# Before publishing: tag v0.1.0, then set `sha256` to the tarball digest:
+# Before publishing: tag v0.2.0, then set `sha256` to the tarball digest:
 #   curl -sL <url> | shasum -a 256
 class MypovonaiClaudeKit < Formula
   desc "Guard rails and disk-cheap worktrees for Claude Code"
   homepage "https://github.com/voidengineer-911/mypovonai-claude-kit"
-  url "https://github.com/voidengineer-911/mypovonai-claude-kit/archive/refs/tags/v0.1.0.tar.gz"
+  url "https://github.com/voidengineer-911/mypovonai-claude-kit/archive/refs/tags/v0.2.0.tar.gz"
   sha256 "TO_FILL"
   license "MIT"
 
@@ -28,6 +28,6 @@ class MypovonaiClaudeKit < Formula
   end
 
   test do
-    assert_match "kit 0.1.0", shell_output("#{bin}/kit --version")
+    assert_match "kit 0.2.0", shell_output("#{bin}/kit --version")
   end
 end

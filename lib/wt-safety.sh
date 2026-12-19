@@ -59,7 +59,7 @@ wt_squash_integrated() {
   branch_has_own_commits "$wt" "$br" || return 1
   tree=$(git -C "$wt" rev-parse "${rev}^{tree}" 2>/dev/null) || return 1
   trees=$(git -C "$wt" log -n "${HYGIENE_TREE_SCAN:-500}" --format=%T "$def" 2>/dev/null)   # capture first: grep -q in a pipe SIGPIPEs git under pipefail
-  if grep -qx "$tree" <<<"$trees"; then return 0; fi
+  if grep -qxF "$tree" <<<"$trees"; then return 0; fi
   [ -n "$slug" ] && [ -n "$br" ] || return 1
   { command -v "$gh_bin" >/dev/null 2>&1 || [ -x "$gh_bin" ]; } || return 1
   base=$(git -C "$wt" merge-base "$rev" "$def" 2>/dev/null) || return 1
@@ -92,7 +92,7 @@ wt_merge_verdict() {
   if [ -n "$slug" ] && { command -v "$gh_bin" >/dev/null 2>&1 || [ -x "$gh_bin" ]; }; then
     if heads=$(_ut "${KIT_UT_FAST:-30}" "$gh_bin" pr list -R "$slug" --head "$br" --state merged --json headRefOid --jq '.[].headRefOid' 2>/dev/null); then
       pr_ok=1
-      if grep -qx "$head" <<<"$heads"; then echo merged; return; fi
+      if grep -qxF "$head" <<<"$heads"; then echo merged; return; fi
     fi
   fi
   # squash/rebase merge whose PR head moved after merge: content already in main (see wt_squash_integrated)

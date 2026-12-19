@@ -16,12 +16,32 @@
 
 KIT_VERSION="0.2.0"; export KIT_VERSION
 
+# Git Bash on Windows. Two differences would otherwise break every `python3 ... | read` pipeline in the kit:
+#   - `python3` is often missing, or only a Microsoft Store stub that prints a prompt and exits 9009
+#   - native Windows Python writes text with CRLF line endings, which bash reads as part of the value ("-\r" is not "-")
+# So `python3` becomes a function (exported to child bash processes) that runs the first interpreter that works
+# (python3, python, py), drops every CR from its stdout and keeps its exit status. KIT_BASH is the bash running us, for
+# a Python child that must start `bash` (the `bash` on PATH can be the WSL launcher).
+case "${OSTYPE:-}" in
+  msys*|cygwin*|win32*)
+    KIT_BASH="${KIT_BASH:-$BASH}"; export KIT_BASH
+    for _kp in python3 python py; do
+      if command -v "$_kp" >/dev/null 2>&1 && "$_kp" -c 'import sys' >/dev/null 2>&1; then
+        KIT_PYTHON="$_kp"; export KIT_PYTHON
+        python3() { local _o _rc; _o="$(command "$KIT_PYTHON" "$@"; printf 'x%s' "$?")"; _rc="${_o##*x}"; _o="${_o%x*}"; printf '%s' "${_o//$'\r'/}"; return "$_rc"; }
+        export -f python3
+        break
+      fi
+    done
+    unset _kp ;;
+esac
+
 # kit_conf_parse <file>: STRICT, non-executing reader for kit.conf. The file is data, never shell code: it is not
 # sourced, nothing in it is expanded or run. Accepted lines are `KEY=value` where KEY is one of KIT_CONF_KEYS;
 # the value is taken literally (one pair of surrounding quotes is removed; a leading `~/` becomes $HOME/).
 # Blank lines and `#` comments are skipped; anything else is ignored with a warning on stderr.
 # An already-set environment variable wins over the file. Keys assigned from the file are recorded in KIT_CONF_SET.
-KIT_CONF_KEYS=" KIT_PROJECTS_DIR KIT_WORKTREE_DIR KIT_SCAN_DEPTH KIT_TRUSTED_ORGS KIT_DEPS_CACHE KIT_STATE_DIR KIT_MIN_FREE_GB KIT_DISABLED_HOOKS KIT_PARK_ROOTS KIT_NOTIFY_CMD "
+KIT_CONF_KEYS=" KIT_PROJECTS_DIR KIT_WORKTREE_DIR KIT_SCAN_DEPTH KIT_TRUSTED_ORGS KIT_DEPS_CACHE KIT_STATE_DIR KIT_MIN_FREE_GB KIT_DISABLED_HOOKS KIT_PARK_ROOTS KIT_NOTIFY_CMD KIT_MEMORY_DIR KIT_MEMORY_INJECT KIT_RESTORE_DRILL_CMD "
 kit_conf_parse() {
   local f="$1" line key val n=0 q
   KIT_CONF_SET=""
@@ -76,8 +96,11 @@ kit_config_load() {
   : "${KIT_NOTIFY_CMD:=}"
   : "${KIT_DISABLED_HOOKS:=}"
   : "${KIT_PARK_ROOTS:=0}"
+  : "${KIT_MEMORY_DIR:=$HOME/.claude/memory}"
+  : "${KIT_MEMORY_INJECT:=0}"
+  : "${KIT_RESTORE_DRILL_CMD:=}"
   export KIT_DISABLED_HOOKS KIT_PARK_ROOTS KIT_DISABLED_FROM_FILE
-  export KIT_HOME KIT_PROJECTS_DIR KIT_WORKTREE_DIR KIT_SCAN_DEPTH KIT_TRUSTED_ORGS KIT_DEPS_CACHE KIT_STATE_DIR KIT_MIN_FREE_GB KIT_NOTIFY_CMD
+  export KIT_MEMORY_DIR KIT_MEMORY_INJECT KIT_RESTORE_DRILL_CMD KIT_HOME KIT_PROJECTS_DIR KIT_WORKTREE_DIR KIT_SCAN_DEPTH KIT_TRUSTED_ORGS KIT_DEPS_CACHE KIT_STATE_DIR KIT_MIN_FREE_GB KIT_NOTIFY_CMD
   return 0
 }
 

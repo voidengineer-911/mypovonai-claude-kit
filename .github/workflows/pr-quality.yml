@@ -1,0 +1,116 @@
+name: PR quality
+
+# Reusable workflow (workflow_call): three PR guards, run from the BASE branch so a PR cannot edit its own judge.
+#   pr-body            sections `Verified` / `Not verified` / `Risk if wrong`, the fix rule (a fix needs a failing-before
+#                      test), no hedge words, and the review-finding learning loop
+#   slop-guard         six mechanical rules with a baseline that can only shrink
+#   capability-ratchet baselines (capabilities/baselines/*.json) may only shrink
+# The PR is checked out as DATA under `pr/` (never executed); the guard code comes from the kit repo at a ref you pin.
+#
+# Caller example (.github/workflows/pr-quality.yml in YOUR repo):
+#   on:
+#     pull_request_target:
+#       types: [opened, synchronize, reopened, edited, ready_for_review]
+#   jobs:
+#     quality:
+#       uses: voidengineer-911/mypovonai-claude-kit/.github/workflows/pr-quality.yml@v0.2.0
+#       with: { kit-ref: v0.2.0 }
+# Config lives in the BASE branch's .pr-quality.json (see docs/ci/pr-quality.md).
+on:
+  workflow_call:
+    inputs:
+      kit-ref:
+        description: Tag or commit of mypovonai-claude-kit whose ci/ scripts are used (pin it)
+        type: string
+        default: v0.2.0
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: pr-quality-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  pr-body:
+    name: PR body sections
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: voidengineer-911/mypovonai-claude-kit
+          ref: ${{ inputs.kit-ref }}
+          path: .kit
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - name: Check the PR body
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_QUALITY_CONFIG: .pr-quality.json
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "+refs/pull/$PR_NUMBER/head:refs/pr/head"
+          CHANGED_FILES="$(git diff --name-only --no-renames "origin/$BASE_REF...refs/pr/head")" node .kit/ci/pr-quality/pr-body-check.mjs
+
+  slop-guard:
+    name: Slop baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          path: base
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/merge
+          path: pr
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: voidengineer-911/mypovonai-claude-kit
+          ref: ${{ inputs.kit-ref }}
+          path: .kit
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - name: Slop guard against the base branch's baseline
+        run: node .kit/ci/pr-quality/slop-guard.mjs --root pr --base-root base
+
+  capability-ratchet:
+    name: Capability baselines
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          path: base
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/merge
+          path: pr
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: voidengineer-911/mypovonai-claude-kit
+          ref: ${{ inputs.kit-ref }}
+          path: .kit
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - name: Baselines may only shrink
+        run: node .kit/ci/pr-quality/capability-ratchet.mjs --base base --pr pr

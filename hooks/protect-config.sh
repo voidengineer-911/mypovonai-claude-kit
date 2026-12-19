@@ -50,7 +50,7 @@ except Exception:
 tool = d.get("tool_name")
 ti = d.get("tool_input") or {}
 cwd = d.get("cwd") or os.getcwd()
-HOME = os.path.expanduser("~")
+HOME = kitcmd.native(os.environ.get("HOME") or os.path.expanduser("~"))   # Windows Python ignores $HOME in expanduser
 CLAUDE = os.path.realpath(os.path.join(HOME, ".claude"))
 KITDIR = os.path.realpath(os.path.join(HOME, ".claude", "kit"))
 PLUGINS = os.path.realpath(os.path.join(HOME, ".claude", "plugins"))
@@ -61,7 +61,9 @@ def lc(p):
     return p.lower()          # always case-insensitive: a superset of what a case-sensitive volume would deny
 
 def norm(p, base):
-    p = os.path.expandvars(os.path.expanduser(p))
+    if p == "~" or p.startswith("~/"):
+        p = HOME + p[1:]
+    p = kitcmd.native(os.path.expandvars(os.path.expanduser(p)))
     if not os.path.isabs(p):
         p = os.path.join(base, p)
     return os.path.realpath(p)

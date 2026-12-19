@@ -35,7 +35,7 @@ cwd = d.get("cwd") or os.getcwd()
 raw_lines = cmd.split("\n")
 for seg in segs:
     if seg[0] == "cd" and len(seg) > 1:
-        cwd = os.path.normpath(os.path.join(cwd, os.path.expanduser(seg[1]))); continue
+        cwd = os.path.normpath(os.path.join(cwd, kitcmd.native(os.path.expanduser(seg[1])))); continue
     prog = kitcmd.prog(seg); args = seg[1:]
     pos = [a for a in args if not a.startswith("-")]
     hit = False

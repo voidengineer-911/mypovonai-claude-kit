@@ -40,6 +40,7 @@ printf '%s' "$payload" | python3 -I -c '
 import json, os, subprocess, sys
 sys.path.insert(0, os.environ["KIT_LIB"])
 import kitcmd
+from guard_paths import GuardPaths
 try:
     d = json.load(sys.stdin)
     if d.get("tool_name") != "Bash":
@@ -48,9 +49,9 @@ try:
     cmds = kitcmd.parse(cmd)
 except Exception:
     sys.exit(0)
-cwd = d.get("cwd") or os.getcwd()
-START = os.path.realpath(cwd)                          # where the session works; a later `cd` does not unprotect it
-HOME = os.path.realpath(os.path.expanduser("~"))
+paths = GuardPaths(d.get("cwd") or os.getcwd(), os.environ.get("HOME") or os.path.expanduser("~"))
+cwd = START = paths.start                            # a later cd does not unprotect the starting directory
+HOME = paths.home
 
 def deny(what, instead):
     print("[block-destructive] Denied: `" + cmd.strip()[:160] + "`\n"
@@ -59,31 +60,18 @@ def deny(what, instead):
           "  If this really is what is wanted, ask the human to run it themselves.", file=sys.stderr)
     sys.exit(2)
 
-def resolve(base, p):
-    p = os.path.expanduser(p)
-    return os.path.normpath(p if os.path.isabs(p) else os.path.join(base, p))
-
-def contains(outer, inner):
-    """True when inner is outer or lies below it."""
-    return inner == outer or inner.startswith(outer.rstrip("/") + "/")
-
 _top = {}
 def repo_top(where):
     if where not in _top:
         try:
             r = subprocess.run(["git", "-C", where, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=5)
-            _top[where] = os.path.realpath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else ""
+            _top[where] = paths.canonical(paths.resolve(where, r.stdout.strip())) if r.returncode == 0 and r.stdout.strip() else ""
         except Exception:
             _top[where] = ""
     return _top[where]
 
-def top_level(p):
-    """True for a directory directly under / (/tmp, /usr, /etc, /home, /Users...). macOS keeps /tmp, /var and /etc
-    as links into /private, so /private/<x> counts too."""
-    return os.path.dirname(p) == "/" or os.path.dirname(p) == "/private"
-
 def rm_danger(target, variables):
-    env = dict(os.environ); env.update(variables)
+    env = dict(os.environ); env.setdefault("HOME", HOME); env.update(variables)
     forms = [kitcmd.expand(target, env)]
     empty = kitcmd.expand(target, env, unknown="")
     if empty != forms[0]:
@@ -98,23 +86,23 @@ def rm_danger(target, variables):
             if base.endswith("/*") or base.endswith("/.*"):
                 base = base.rsplit("/", 1)[0] or "/"; continue
             break
-        p = resolve(cwd, base)
-        r = os.path.realpath(p)
-        here = os.path.realpath(cwd)
-        if r == "/" or p == "/":
+        p = paths.resolve(cwd, base)
+        r = paths.canonical(p)
+        here = paths.canonical(cwd)
+        if paths.root(r) or paths.root(p):
             return "the filesystem root"
-        if (top_level(p) or top_level(r)) and os.path.lexists(p):   # a missing /build is nothing to delete
+        if (paths.top_level(p, base) or paths.top_level(r)) and os.path.lexists(p):   # a missing /build is nothing to delete
             return "a top-level system directory"
-        if contains(r, HOME):
+        if paths.contains(r, HOME):
             return "your home directory" + ("" if r == HOME else " (a parent of it)")
         for w in dict.fromkeys((here, START)):
-            if contains(r, w):
+            if paths.contains(r, w):
                 return "the current directory" + ("" if r == w else " (a parent of it)")
         for w in dict.fromkeys((here, START)):
             top = repo_top(w)
-            if top and contains(r, top):
+            if top and paths.contains(r, top):
                 return "the repository root" + ("" if r == top else " (a parent of it)")
-        if os.path.basename(r) == ".git":
+        if paths.key(os.path.basename(r)) == ".git":
             return "a .git directory (the repository history)"
     return None
 
@@ -251,7 +239,7 @@ for c in cmds:
     if not seg:
         continue
     if seg[0] == "cd" and len(seg) > 1:
-        cwd = resolve(cwd, kitcmd.expand(seg[1], variables))
+        cwd = paths.resolve(cwd, kitcmd.expand(seg[1], variables))
         continue
     if kitcmd.prog(seg) == "rm":
         check_rm(seg[1:], variables)

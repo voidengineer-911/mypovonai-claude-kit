@@ -1,6 +1,6 @@
 # Hooks
 
-Claude Code hooks that block (PreToolUse, exit 2) or help (PostToolUse) around common destructive mistakes. Install them as the **plugin** (`hooks/hooks.json`, paths use `${CLAUDE_PLUGIN_ROOT}`) or with `install.sh`, which registers all eleven in `~/.claude/settings.json`. Every hook fails **open** on a payload it cannot parse: a guard that blocks on its own confusion gets switched off.
+Claude Code hooks that block (PreToolUse, exit 2) or help (PostToolUse) around common destructive mistakes. Install them as the **plugin** (`hooks/hooks.json`, paths use `${CLAUDE_PLUGIN_ROOT}`) or with `install.sh`, which registers 14 distinct hooks (15 entries because protect-config is wired to two tool matchers) in `~/.claude/settings.json`. The guards are safeguards against common mistakes, not a sandbox. Some guards allow malformed inputs; protect-config takes a more conservative approach when it can identify a protected target.
 
 Bash commands are split the way the shell does (`lib/kitcmd.py`): on newlines, `;`, `&&`, `||`, `|`, with subshell and brace openers, `VAR=1` prefixes, wrappers with their options (`sudo -u x`, `env -i`, `nice -n 5`, `timeout 10`, `xargs -0`) and absolute paths (`/usr/bin/git`) stripped, and heredoc bodies skipped. Commands that run other commands are looked through, recursively (up to 8 levels): `bash -c "..."`, `sh -lc`, `zsh -c`, `env bash -c`, `sudo sh -c`, `eval "..."`, `env -S "..."`, a heredoc fed to a shell (`bash <<'EOF'`), and `$(...)` / backticks, also inside double quotes. Every guard checks the inner commands too. Tokens are compared for equality, never substring-matched, so `git commit -m "do not use git add -A"` stays legal.
 
@@ -31,3 +31,13 @@ These hooks are guard rails against common agent mistakes, not a sandbox against
 ## Denial log and `kit doctor`
 
 Every deny appends one line to `$KIT_STATE_DIR/denials.log` (time, hook, a fixed reason, project folder name; never the command). `kit stats` summarises it and `kit doctor` proves each guard still fires. See [kit.md](kit.md).
+
+## Session hooks (v0.2, never block)
+
+| Hook | Event | Does |
+|---|---|---|
+| `handoff-session-start` | SessionStart | shows a MENU of other sessions' filled handoff files (date, goal), tells the agent not to read any on its own; creates no file unless `KIT_HANDOFF_AUTOCREATE=1` |
+| `handoff-precompact` | PreCompact | reminds the agent to flush its handoff before the context is compacted |
+| `memory-index` | SessionStart | adds the root `MEMORY.md` index to Claude context (up to ~24 KB), only with `KIT_MEMORY_INJECT=1` |
+
+All three always exit 0 and honour `KIT_DISABLED_HOOKS`. `kit doctor` runs each with a synthetic payload and checks that it exits 0.
