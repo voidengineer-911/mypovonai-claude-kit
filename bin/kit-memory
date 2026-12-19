@@ -117,7 +117,7 @@ EOF_L
       [ -f "$f" ] || continue
       b="$(basename "$f")"
       case "$b" in MEMORY.md|MEMORY-*.md|README.md) continue ;; esac
-      printf '%s\n' "$linked" | grep -qxF "$b" || err "unindexed: $b is not linked from MEMORY.md or a MEMORY-<theme>.md"
+      grep -qxF -- "$b" <<< "$linked" || err "unindexed: $b is not linked from MEMORY.md or a MEMORY-<theme>.md"
     done
     # 3. sub-indexes must be reachable from the root
     for f in "$DIR"/MEMORY-*.md; do
@@ -134,9 +134,9 @@ EOF_L
     for f in "$DIR"/*.md; do
       [ -f "$f" ] || continue
       b="$(basename "$f")"; case "$b" in MEMORY*.md|README.md) continue ;; esac
-      head -n 1 "$f" | grep -qx -- '---' || { warn "$b has no frontmatter (name, description)"; continue; }
-      sed -n '2,/^---$/p' "$f" | grep -q '^name:' || warn "$b: frontmatter has no name"
-      sed -n '2,/^---$/p' "$f" | grep -q '^description:' || warn "$b: frontmatter has no description"
+      grep -qx -- '---' < <(head -n 1 "$f") || { warn "$b has no frontmatter (name, description)"; continue; }
+      grep -q '^name:' < <(sed -n '2,/^---$/p' "$f") || warn "$b: frontmatter has no name"
+      grep -q '^description:' < <(sed -n '2,/^---$/p' "$f") || warn "$b: frontmatter has no description"
     done
     # 6. near-duplicates
     nfiles="$(find "$DIR" -maxdepth 1 -name '*.md' ! -name 'MEMORY*' ! -name README.md | wc -l | tr -d ' ')"

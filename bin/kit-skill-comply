@@ -34,7 +34,7 @@ done
 ids="$(python3 -I "$HERE/../lib/comply.py" ids "$RULES")" || exit 2
 if [ "$LIST" = 1 ]; then printf '%s\n' "$ids"; exit 0; fi
 [ -n "$WANT" ] || WANT=all
-if [ "$WANT" != all ] && ! printf '%s\n' "$ids" | grep -qxF "$WANT"; then echo "kit skill-comply: no rule '$WANT' (try --list)" >&2; exit 2; fi
+if [ "$WANT" != all ] && ! grep -qxF -- "$WANT" <<< "$ids"; then echo "kit skill-comply: no rule '$WANT' (try --list)" >&2; exit 2; fi
 if ! command -v "$CLAUDE_BIN" >/dev/null 2>&1; then
   echo "kit skill-comply: NOT RUN: the claude CLI was not found. Nothing was measured; this is not a pass." >&2
   exit 3
@@ -63,7 +63,7 @@ while IFS= read -r id; do
   rm -rf "$fx"
   if [ -z "$stream" ]; then echo "  could not run (claude exit $rc, no output): not counted as followed or not followed"; continue; fi
   ran=$((ran+1))
-  if printf '%s' "$stream" | grep -qiE -- "$expect"; then echo "  FOLLOWED: the expected behaviour appeared (/$expect/)"; pass=$((pass+1))
+  if grep -qiE -- "$expect" <<< "$stream"; then echo "  FOLLOWED: the expected behaviour appeared (/$expect/)"; pass=$((pass+1))
   else echo "  NOT followed: /$expect/ did not appear in the tool-call trace"; fail=$((fail+1)); fi
 done <<EOF_IDS
 $ids

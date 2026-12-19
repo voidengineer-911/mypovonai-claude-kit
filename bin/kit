@@ -183,7 +183,7 @@ cmd_config() {
 }
 
 # kit_name_ok <name>: only [a-z0-9-] (byte-wise: in some locales [a-z] also matches capitals), so a name can never escape bin/
-kit_name_ok() { [ -n "$1" ] && ! printf '%s' "$1" | LC_ALL=C grep -q '[^a-z0-9-]'; }
+kit_name_ok() { [ -n "$1" ] && ! LC_ALL=C grep -q '[^a-z0-9-]' <<< "$1"; }
 
 # kit_extra_commands: one "name<TAB>summary" line per bin/kit-<name> (the dispatcher's extension point)
 kit_extra_commands() {
