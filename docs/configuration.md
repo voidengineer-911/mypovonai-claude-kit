@@ -19,6 +19,9 @@ All settings live in `kit.conf`. `install.sh` (or `kit config`, for plugin and H
 | `KIT_DISABLED_HOOKS` | empty | Hooks to switch off, comma separated, names without `.sh`. Honoured at runtime by every hook and by `install.sh`. |
 | `KIT_PARK_ROOTS` | `0` | `1` lets `worktree-cleanup.sh` park each root checkout on its default branch. |
 | `KIT_NOTIFY_CMD` | empty | Alert command. Empty prints `[title] body` to stdout. |
+| `KIT_MEMORY_DIR` | `~/.claude/memory` | Where `kit memory` keeps lessons (`MEMORY.md` + one file per lesson). Not under `~/.claude/kit/`, which agents may not write. |
+| `KIT_MEMORY_INJECT` | `0` | Set to `1` to put the index in Claude session context. Leave off for local-only storage. |
+| `KIT_RESTORE_DRILL_CMD` | empty | The command `kit restore-drill` runs (must print `PASS` and exit 0). Empty = not configured, the drill refuses to run (exit 3). |
 
 ## Alerts
 

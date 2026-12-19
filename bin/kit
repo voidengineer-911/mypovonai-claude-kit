@@ -10,6 +10,9 @@
 #   kit stats [--days N]               what the guards blocked (from the denial log)
 #   kit config                         create ~/.claude/kit/kit.conf if missing and print its path
 #   kit --version | kit help
+#
+# Any executable bin/kit-<name> is a command too: `kit <name> ...` runs it. A pack adds a command by dropping a file,
+# without editing this one. The second line of such a file is `# kit-summary: <what it does>`; `kit help` lists them.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/kit-config.sh
@@ -19,7 +22,7 @@ usage() { awk 'NR==1 && /^#!/ {next} /^#/ {sub(/^# ?/, ""); print; next} {exit}'
 
 # ── doctor ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 HOOKS_PRE="block-git-add-all block-no-verify block-destructive block-pkill-pattern block-root-checkout-commit block-stash-pop block-worktree-install block-handoff-clobber protect-config"
-HOOKS_POST="post-worktree-deps post-merge-auto-cleanup"
+HOOKS_POST="post-worktree-deps post-merge-auto-cleanup handoff-session-start handoff-precompact memory-index"
 QUIET=0; FAILS=0; WARNS=0
 _out() { [ "$QUIET" = 1 ] || printf '%s\n' "$*"; }
 _pass() { _out "  ok    $*"; }
@@ -33,7 +36,8 @@ _fire() {
   printf '%s' "$2" | KIT_STATE_DIR="$DOC_TMP/state" KIT_DISABLED_HOOKS="" bash "$HERE/../hooks/$1.sh" >/dev/null 2>&1 || rc=$?
   echo "$rc"
 }
-_pj() { python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1]},"cwd":sys.argv[2]}))' "$1" "${2:-/}"; }
+# the command text goes in on stdin: as an argument Git Bash would rewrite a leading /path into a Windows path
+_pj() { printf '%s' "$1" | python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.stdin.read()},"cwd":sys.argv[1]}))' "${2:-/}"; }
 _wj() { python3 -I -c 'import json,sys; print(json.dumps({"tool_name":sys.argv[1],"tool_input":{"file_path":sys.argv[2]},"session_id":sys.argv[3]}))' "$@"; }
 _check() { # <hook> <bad-json> <good-json>
   local bad good
@@ -178,6 +182,30 @@ cmd_config() {
   echo "$f"
 }
 
+# kit_name_ok <name>: only [a-z0-9-] (byte-wise: in some locales [a-z] also matches capitals), so a name can never escape bin/
+kit_name_ok() { [ -n "$1" ] && ! printf '%s' "$1" | LC_ALL=C grep -q '[^a-z0-9-]'; }
+
+# kit_extra_commands: one "name<TAB>summary" line per bin/kit-<name> (the dispatcher's extension point)
+kit_extra_commands() {
+  local f n s
+  for f in "$HERE"/kit-*; do
+    [ -f "$f" ] || continue
+    n="${f##*/kit-}"
+    kit_name_ok "$n" || continue
+    s="$(sed -n 's/^# kit-summary: *//p' "$f" | head -n 1)"
+    printf '%s\t%s\n' "$n" "${s:-(no summary)}"
+  done
+}
+
+cmd_help() {
+  usage
+  local rows
+  rows="$(kit_extra_commands)"
+  [ -n "$rows" ] || return 0
+  printf '\nmore commands (bin/kit-<name>):\n'
+  printf '%s\n' "$rows" | awk -F'\t' '{printf "  kit %-20s %s\n", $1, $2}'
+}
+
 sub="${1:-help}"; [ "$#" -gt 0 ] && shift
 case "$sub" in
   new)       exec bash "$HERE/new-task-worktree.sh" "$@" ;;
@@ -188,6 +216,9 @@ case "$sub" in
   stats)     cmd_stats "$@" ;;
   config)    cmd_config ;;
   --version|-V|version) echo "kit $KIT_VERSION" ;;
-  help|-h|--help) usage ;;
-  *) echo "kit: unknown command '$sub'" >&2; usage >&2; exit 2 ;;
+  help|-h|--help) cmd_help ;;
+  *)
+    # a name made only of [a-z0-9-] can never escape bin/ (no slash, no dot-dot)
+    if kit_name_ok "$sub" && [ -f "$HERE/kit-$sub" ]; then exec bash "$HERE/kit-$sub" "$@"; fi
+    echo "kit: unknown command '$sub' (try: kit help)" >&2; exit 2 ;;
 esac

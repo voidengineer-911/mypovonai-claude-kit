@@ -28,6 +28,7 @@ import json, os, shlex, sys
 
 settings, dest = sys.argv[1], sys.argv[2]
 settings = os.path.realpath(settings)   # a symlinked settings.json stays a symlink: we edit its target
+dest = dest.replace("\\", "/")
 try:
     with open(settings, encoding="utf-8") as f:
         data = json.load(f)
@@ -36,22 +37,24 @@ except Exception as e:
 hooks = data.get("hooks") if isinstance(data, dict) else None
 removed = 0
 if isinstance(hooks, dict):
-    hooks_dir = os.path.join(dest, "hooks") + os.sep
+    hooks_dir = dest + "/hooks/"
 
     def is_ours(cmd):
         try:
             t = shlex.split(cmd)
         except ValueError:
             return False
-        return len(t) == 2 and t[0] == "bash" and t[1].startswith(hooks_dir)
+        return len(t) == 2 and t[0] == "bash" and t[1].replace("\\", "/").startswith(hooks_dir)
 
     for event in list(hooks):
         groups = hooks[event]
         if not isinstance(groups, list):
             continue
+        emptied = []
         for g in groups:
             if not isinstance(g, dict) or not isinstance(g.get("hooks"), list):
                 continue
+            had = len(g["hooks"])
             keep = []
             for h in g["hooks"]:
                 c = h.get("command", "") if isinstance(h, dict) else ""
@@ -60,7 +63,9 @@ if isinstance(hooks, dict):
                 else:
                     keep.append(h)
             g["hooks"] = keep
-        hooks[event] = [g for g in groups if not (isinstance(g, dict) and g.get("hooks") == [] and "matcher" in g)]
+            if had and not keep:
+                emptied.append(id(g))   # only a group WE emptied is dropped; a user's own empty group stays
+        hooks[event] = [g for g in groups if not (isinstance(g, dict) and g.get("hooks") == [] and ("matcher" in g or id(g) in emptied))]
         if hooks[event] == []:
             del hooks[event]
     if hooks == {}:
@@ -77,6 +82,7 @@ PY
 fi
 
 for link in "$CLAUDE_DIR"/skills/*; do
+  if [ -d "$link" ] && [ ! -L "$link" ] && [ -f "$link/.kit-copy" ]; then rm -rf "$link"; echo "removed skill copy: $(basename "$link")"; continue; fi
   [ -L "$link" ] || continue
   case "$(readlink "$link")" in "$DEST"/skills/*) rm -f "$link"; echo "unlinked skill: $(basename "$link")" ;; esac
 done

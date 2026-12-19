@@ -69,7 +69,7 @@ deny "$(json_write Edit "~/.claude/settings.json")" "literal ~ path to settings.
 deny "$(json_write Edit '$HOME/.claude/settings.json')" "literal \$HOME path to settings.json"
 deny "$(json_write Edit "$HOME/.claude/settings.local.json")" "settings.local.json"
 deny "$(json_write Write "$HOME/.claude/plugins/cache/x/hooks/block-stash-pop.sh")" "the installed plugin copy"
-deny "$(json_write Write "$T/sneaky-link")" "a symlink that resolves into ~/.claude/kit"
+if is_windows; then skip "a symlink into ~/.claude/kit: Git Bash cannot create real symlinks without developer mode"; else deny "$(json_write Write "$T/sneaky-link")" "a symlink that resolves into ~/.claude/kit"; fi
 deny "$(json_write Write "$HOME/.claude/kit/../kit/kit.conf")" "a .. path that resolves into ~/.claude/kit"
 python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Write","tool_input":{"file_path":sys.argv[1],"content":"{\"disableAllHooks\": true}"},"cwd":"/"}))' "$T/proj/.claude/settings.json" > "$T/p1.json"
 deny "$(cat "$T/p1.json")" "project .claude/settings.json that turns hooks off"

@@ -21,6 +21,7 @@ whether that fails open or closed.
 """
 import collections
 import posixpath
+import os
 import re
 import shlex
 
@@ -462,3 +463,11 @@ def whole_tree_pathspec(p):
     if parts[-1] == "*":
         parts = parts[:-1] or ["."]
     return all(x == ".." for x in parts) or parts == ["."]
+def native(p):
+    """Windows (Git Bash): a path typed in bash is /c/dir/file; native Python needs C:/dir/file.
+    Elsewhere (and for every other path) the argument is returned unchanged."""
+    if os.name == "nt":
+        m = re.match(r"^/([A-Za-z])(/.*)?$", p)
+        if m:
+            return m.group(1).upper() + ":" + (m.group(2) or "/")
+    return p

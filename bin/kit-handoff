@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# kit-handoff - per-session handoff file + a menu of other sessions' handoffs (never auto-loaded)
+# kit-summary: per-session handoff files (Goal / Current state / Done / In progress / Left to do) and a SessionStart menu
+#
+#   kit handoff ensure            create the template at this session's path if absent (never clobbers)
+#   kit handoff show              print this session's handoff
+#   kit handoff path              print this session's handoff path
+#   kit handoff menu [N]          other sessions' filled handoffs: path, date, goal (newest first, default 8)
+#   kit handoff prune [--days N] [--dry-run]   delete OTHER sessions' handoffs older than N days (default 14); explicit only
+#   kit handoff session-start --hook   SessionStart hook: emits a MENU (never content) of other sessions' handoffs
+#   kit handoff precompact --hook      PreCompact hook: a reminder to flush the handoff before the context is compacted
+# The file is <repo>/.handoff/<session-id>.md, or ~/.claude/handoff/<session-id>.md outside a repo. The session id comes
+# from the hook payload (--hook), else CLAUDE_CODE_SESSION_ID. Sessions in one folder do different work, so "newest" is
+# not "relevant": a new session is shown a MENU and asked which one, if any, to read; it never reads one on its own.
+# The SessionStart hook creates no file by default (a hook that writes into every repo is invasive); set
+# KIT_HANDOFF_AUTOCREATE=1 to have it create the template. Add `.handoff/` to .gitignore.
+# Exit: 0 | 2 usage
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/kit-config.sh
+. "$HERE/../lib/kit-config.sh" && kit_config_load
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+# shellcheck source=../lib/handoff.sh
+. "$HERE/../lib/handoff.sh"
+sub="${1:-}"; [ "$#" -gt 0 ] && shift
+HOOK=0; DAYS=14; DRY="${DRY_RUN:-0}"; NUM=8
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --hook) HOOK=1 ;; --days) DAYS="${2:?}"; shift ;; --dry-run) DRY=1 ;;
+    [0-9]*) NUM="$1" ;;
+    *) args_unknown "${BASH_SOURCE[0]}" "$1" ;;
+  esac
+  shift
+done
+payload=""; PSID=""; PCWD=""
+if [ "$HOOK" = 1 ]; then
+  payload="$(cat 2>/dev/null || true)"
+  # two plain lines (never eval): session id, then cwd; embedded newlines are stripped
+  { IFS= read -r PSID; IFS= read -r PCWD; } < <(printf '%s' "$payload" | python3 -I -c '
+import json, sys
+try: d = json.load(sys.stdin)
+except Exception: d = {}
+for k in ("session_id", "cwd"):
+    print(str(d.get(k) or "").replace("\n", " ").replace("\r", " "))
+' 2>/dev/null || true)
+fi
+dir0="${CLAUDE_PROJECT_DIR:-${PCWD:-$PWD}}"
+root="$(git -C "$dir0" rev-parse --show-toplevel 2>/dev/null || true)"
+HDIR="$(handoff_dir "$root")"
+SID="$(handoff_session_id "$PSID")"
+OWN="$HDIR/$SID.md"
+
+template() {
+  local proj; proj="$([ -n "$root" ] && basename "$root" || echo "global (non-repo session)")"
+  cat <<EOT
+# Handoff - ${proj}
+
+_Session working state. Keep it current; a \`/clear\` or a fresh session resumes from here. Flush it before clearing
+at about 40% context remaining._
+
+## Goal
+<!-- what this thread is ultimately trying to achieve -->
+
+## Current state
+<!-- where things stand right now: branch, what is deployed, what is broken -->
+
+## Done
+<!-- completed and verified this session -->
+
+## In progress
+<!-- started, not finished: enough detail to resume mid-task -->
+
+## Left to do
+<!-- remaining steps, in order -->
+EOT
+}
+ensure() { [ -f "$OWN" ] && return 0; mkdir -p "$HDIR" 2>/dev/null && template > "$OWN"; }
+json_ctx() { # <event> <context> [system message]
+  python3 -I -c '
+import json, sys
+o = {"hookSpecificOutput": {"hookEventName": sys.argv[1], "additionalContext": sys.argv[2]}}
+if len(sys.argv) > 3: o["systemMessage"] = sys.argv[3]
+print(json.dumps(o))' "$@"
+}
+
+case "$sub" in
+  ensure) ensure ;;
+  show) [ -f "$OWN" ] && cat "$OWN" ;;
+  path) echo "$OWN" ;;
+  menu) handoff_menu "$HDIR" "$OWN" "$NUM" ;;
+  prune)
+    case "$DAYS" in ''|*[!0-9]*) echo "kit handoff: --days needs a number" >&2; exit 2 ;; esac
+    [ -d "$HDIR" ] || exit 0
+    find "$HDIR" -maxdepth 1 -name '*.md' -type f -mtime "+$DAYS" ! -name "$SID.md" | while IFS= read -r f; do
+      if [ "$DRY" = 1 ]; then echo "would delete $f"; else rm -f "$f" && echo "deleted $f"; fi
+    done ;;
+  session-start)
+    [ "$HOOK" = 1 ] || { echo "kit handoff: session-start is a hook (use --hook)" >&2; exit 2; }
+    [ "${KIT_HANDOFF_AUTOCREATE:-0}" = 1 ] && ensure
+    menu="$(handoff_menu "$HDIR" "$OWN" 8)"
+    [ -n "$menu" ] || exit 0
+    list="$(printf '%s\n' "$menu" | awk -F'\t' '{printf "- %s | %s\n  %s\n", $2, $3, $1}')"
+    json_ctx SessionStart "Handoffs from other sessions exist (newest first). Do NOT read any of them on your own. If the user's request continues one of these, or they ask to resume, ask them which one (listing the goals) and read only that file. Otherwise ignore this list.
+${list}
+
+YOUR handoff for THIS session is ${OWN}. Write your state THERE, never into another session's file. Keep it current and flush it before any /clear." ;;
+  precompact)
+    [ "$HOOK" = 1 ] || { echo "kit handoff: precompact is a hook (use --hook)" >&2; exit 2; }
+    json_ctx PreCompact "Context is about to be compacted. Make sure the handoff at ${OWN} is current, especially 'In progress' and 'Left to do', so nothing is lost across the summary." "handoff: flush In progress / Left to do before compaction" ;;
+  *) echo "usage: kit handoff {ensure|show|path|menu|prune|session-start --hook|precompact --hook}" >&2; exit 2 ;;
+esac
+exit 0

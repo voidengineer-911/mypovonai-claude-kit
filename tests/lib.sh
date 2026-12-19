@@ -13,7 +13,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 git config --global init.defaultBranch main
 git config --global protocol.file.allow always
 export KIT_PROJECTS_DIR="$T/projects" KIT_WORKTREE_DIR="$T/projects/_worktrees" KIT_STATE_DIR="$T/state" KIT_DEPS_CACHE="$T/cache"
-export KIT_CONF=/nonexistent KIT_NOTIFY_CMD="" KIT_TRUSTED_ORGS=""
+export KIT_CONF=/nonexistent KIT_NOTIFY_CMD="" KIT_TRUSTED_ORGS="" KIT_MIN_FREE_GB=0 WT_MIN_FREE_GB=0   # a CI runner may have little free disk: the floor is not what these tests are about
 mkdir -p "$KIT_PROJECTS_DIR" "$KIT_STATE_DIR"
 
 PASS=0; FAIL=0
@@ -33,7 +33,8 @@ assert_contains() { case "$1" in *"$2"*) ok "$3" ;; *) bad "$3 (no '$2' in '$1')
 finish() { printf '%s: %d passed, %d failed\n' "$(basename "$0")" "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]; }
 
 # json_bash <command> [cwd]  -> a PreToolUse/PostToolUse payload for the Bash tool
-json_bash() { python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1]},"cwd":sys.argv[2] if len(sys.argv)>2 else "/"}))' "$@"; }
+# (the command goes in on stdin: as an argument Git Bash would rewrite a leading /path into a Windows path)
+json_bash() { printf '%s' "$1" | python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.stdin.read()},"cwd":sys.argv[1] if len(sys.argv)>1 else "/"}))' "${2:-/}"; }
 # json_write <tool> <path> [session_id] [agent_type]
 json_write() { python3 -I -c 'import json,sys; d={"tool_name":sys.argv[1],"tool_input":{"file_path":sys.argv[2]},"session_id":sys.argv[3] if len(sys.argv)>3 else ""}
 if len(sys.argv)>4 and sys.argv[4]: d["agent_type"]=sys.argv[4]
@@ -53,3 +54,41 @@ make_repo() {
   git -C "$clone" remote set-head origin main >/dev/null 2>&1
   printf '%s' "$clone"
 }
+
+# make_gh_stub <dir>: a fake `gh` first on PATH. Every call is appended to <dir>/calls.log. `gh <a> <b> ...` runs the
+# executable <dir>/handlers/<a>-<b> (arguments after the first two) when it exists, else prints a note and exits 1.
+# A handler named just <a> is the fallback for any `gh <a> ...`. Tests write handlers with `gh_handler <dir> <a-b> '<shell body>'`.
+make_gh_stub() {
+  mkdir -p "$1/bin" "$1/handlers"
+  cat > "$1/bin/gh" <<STUB
+#!/usr/bin/env bash
+d="$1"
+printf '%s\n' "\$*" >> "\$d/calls.log"
+h="\$d/handlers/\${1:-x}-\${2:-x}"
+if [ -x "\$h" ]; then shift 2; exec "\$h" "\$@"; fi
+h="\$d/handlers/\${1:-x}"
+if [ -x "\$h" ]; then shift; exec "\$h" "\$@"; fi
+echo "gh stub: no handler for: \$*" >&2; exit 1
+STUB
+  chmod +x "$1/bin/gh"
+  : > "$1/calls.log"
+}
+gh_handler() { printf '#!/usr/bin/env bash\n%s\n' "$3" > "$1/handlers/$2"; chmod +x "$1/handlers/$2"; }
+# make_claude_stub <dir> <mode>: a fake `claude` CLI. modes: ok (prints $CLAUDE_STUB_OUT or a default JSON object),
+# empty, crash, ratelimit, argv (prints its arguments, one per line)
+make_claude_stub() {
+  mkdir -p "$1"
+  case "$2" in
+    ok)        printf '#!/usr/bin/env bash\ncat >/dev/null 2>&1 </dev/null; printf "%%s\\n" "${CLAUDE_STUB_OUT:-{\\"name\\":\\"stub-rule\\",\\"summary\\":\\"s\\"}}"\n' > "$1/claude" ;;
+    empty)     printf '#!/usr/bin/env bash\nexit 0\n' > "$1/claude" ;;
+    crash)     printf '#!/usr/bin/env bash\necho "TypeError: boom" >&2\nexit 1\n' > "$1/claude" ;;
+    ratelimit) printf '#!/usr/bin/env bash\necho "usage limit reached" >&2\nexit 1\n' > "$1/claude" ;;
+    argv)      printf '#!/usr/bin/env bash\nfor a in "$@"; do printf "%%s\\n" "$a"; done\n' > "$1/claude" ;;
+    *) return 1 ;;
+  esac
+  chmod +x "$1/claude"
+}
+# is_windows: Git Bash / MSYS / Cygwin
+is_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
+# skip <reason>: record a skipped group (printed, not counted as pass or fail)
+skip() { printf '  skip %s\n' "$1"; }

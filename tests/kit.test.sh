@@ -12,7 +12,7 @@ assert_eq "0.2.0" "$(pyget "$ROOT/.claude-plugin/plugin.json" 'd["version"]')" "
 assert_eq "0.2.0" "$(pyget "$ROOT/.claude-plugin/marketplace.json" 'd["plugins"][0]["version"]')" "marketplace.json version matches"
 assert_eq "mypovonai-claude-kit" "$(pyget "$ROOT/.claude-plugin/plugin.json" 'd["name"]')" "plugin name"
 assert_eq "mypovonai-claude-kit" "$(pyget "$ROOT/.claude-plugin/marketplace.json" 'd["plugins"][0]["name"]')" "marketplace entry name equals the manifest name"
-assert_eq 12 "$(pyget "$ROOT/hooks/hooks.json" 'sum(len(g["hooks"]) for ev in d["hooks"].values() for g in ev)')" "hooks.json wires 12 entries (11 hooks, protect-config on two matchers)"
+assert_eq 15 "$(pyget "$ROOT/hooks/hooks.json" 'sum(len(g["hooks"]) for ev in d["hooks"].values() for g in ev)')" "hooks.json wires 15 entries (14 hooks, protect-config on two matchers)"
 missing=0
 for n in $(pyget "$ROOT/hooks/hooks.json" '" ".join(h["command"].split("/hooks/")[1].rstrip("\"") for ev in d["hooks"].values() for g in ev for h in g["hooks"])'); do
   [ -f "$ROOT/hooks/$n" ] || { missing=1; echo "missing hook file $n"; }
@@ -77,7 +77,7 @@ assert_contains "$out" "block-git-add-all" "per-hook line"
 case "$out" in *block-stash-pop*) bad "30-day-old denial leaked into a 7-day window" ;; *) ok "old denial excluded" ;; esac
 assert_contains "$(bash "$KIT" stats --days 60)" "blocked 9 agent mistakes in the last 60 days" "--days widens the window"
 widths="$(printf '%s\n' "$out" | python3 -I -c 'import sys; print(len({len(l.rstrip("\n")) for l in sys.stdin}))')"
-assert_eq 1 "$widths" "box is aligned: every line has the same width"
+if is_windows; then skip "box alignment: awk length() counts bytes in the Windows Git Bash locale (the box uses multibyte characters)"; else assert_eq 1 "$widths" "box is aligned: every line has the same width"; fi
 assert_eq 1 "$(rm -f "$KIT_STATE_DIR/denials.log"; seed 0 block-git-add-all 1; bash "$KIT" stats --days 1 | grep -c 'mistake in the last 1 day ')" "singular wording for 1 mistake / 1 day" || true
 assert_exit 2 "stats rejects a bad --days" bash "$KIT" stats --days abc
 

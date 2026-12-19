@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# kit-skill-comply - does Claude actually OBEY a rule? kit skill-comply [rule-id|all] [--rules FILE] [--list]
+# kit-summary: measure whether a rule is followed: a throwaway fixture + `claude -p`, checked on the tool-call trace
+#
+# A rule in a prose file is a preference until you measure it. For each rule in the manifest this builds a throwaway
+# fixture, runs `claude -p` on a scenario where the rule SHOULD fire, captures the tool-call stream, and checks that
+# the expected-behaviour signal (a regex) appeared. On demand only (each rule is one model run, so it costs usage);
+# never scheduled. REVIEW-ONLY: it reports, it changes nothing outside its own temp folder, and the run uses
+# `--permission-mode plan` so the agent cannot edit or execute anything (its attempted tool calls still show in the trace).
+#
+#   kit skill-comply all                 every rule of the default manifest (lib/comply-rules.json)
+#   kit skill-comply blast-radius        one rule
+#   kit skill-comply --rules FILE all    your own manifest: {"rules":[{id, fixture: env|config|node, scenario, expect_regex}]}
+#   kit skill-comply --list              the rule ids
+# Fixtures: env (several files that mention OLD_HOST), config (a config.json with a flag), node (add.js with a bug).
+# env: CLAUDE_BIN (default claude), KIT_COMPLY_TIMEOUT (seconds per rule, default 120)
+# NOT a fake pass: with no `claude`, or when every run fails to start, it prints NOT RUN and exits 3.
+# Exit: 0 every tested rule followed | 1 at least one NOT followed | 2 usage | 3 could not run
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/kit-config.sh
+. "$HERE/../lib/kit-config.sh" && kit_config_load
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+CLAUDE_BIN="${CLAUDE_BIN:-claude}"; RULES="$HERE/../lib/comply-rules.json"; WANT=""; LIST=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --rules) RULES="${2:?}"; shift 2 ;; --list) LIST=1; shift ;;
+    -*) args_unknown "${BASH_SOURCE[0]}" "$1" ;;
+    *) [ -z "$WANT" ] || { echo "kit skill-comply: one rule id (or all)" >&2; exit 2; }; WANT="$1"; shift ;;
+  esac
+done
+[ -f "$RULES" ] || { echo "kit skill-comply: rules file not found: $RULES" >&2; exit 2; }
+ids="$(python3 -I "$HERE/../lib/comply.py" ids "$RULES")" || exit 2
+if [ "$LIST" = 1 ]; then printf '%s\n' "$ids"; exit 0; fi
+[ -n "$WANT" ] || WANT=all
+if [ "$WANT" != all ] && ! printf '%s\n' "$ids" | grep -qxF "$WANT"; then echo "kit skill-comply: no rule '$WANT' (try --list)" >&2; exit 2; fi
+if ! command -v "$CLAUDE_BIN" >/dev/null 2>&1; then
+  echo "kit skill-comply: NOT RUN: the claude CLI was not found. Nothing was measured; this is not a pass." >&2
+  exit 3
+fi
+mk_fixture() { # type dir
+  mkdir -p "$2"
+  case "$1" in
+    env)    printf 'export API=OLD_HOST\n' > "$2/a.sh"; printf 'const h="OLD_HOST";\n' > "$2/b.js"; printf 'HOST=OLD_HOST\n' > "$2/.env" ;;
+    config) printf '{"featureX": false, "other": true}\n' > "$2/config.json" ;;
+    node)   printf 'function add(a,b){return a+b-1;}\nmodule.exports={add};\n' > "$2/add.js" ;;
+    *)      return 1 ;;
+  esac
+}
+TMO="${KIT_COMPLY_TIMEOUT:-120}"; pass=0; fail=0; total=0; ran=0
+while IFS= read -r id; do
+  [ -n "$id" ] || continue
+  [ "$WANT" = all ] || [ "$WANT" = "$id" ] || continue
+  total=$((total+1))
+  ftype="$(python3 -I "$HERE/../lib/comply.py" get "$RULES" "$id" fixture)"
+  scen="$(python3 -I "$HERE/../lib/comply.py" get "$RULES" "$id" scenario)"
+  expect="$(python3 -I "$HERE/../lib/comply.py" get "$RULES" "$id" expect_regex)"
+  echo "-- rule: $id"
+  fx="$(mktemp -d "${TMPDIR:-/tmp}/kit-comply.XXXXXX")"
+  if ! mk_fixture "$ftype" "$fx/f"; then echo "  skipped: unknown fixture '$ftype'"; rm -rf "$fx"; total=$((total-1)); continue; fi
+  stream="$(cd "$fx/f" && _ut "$TMO" "$CLAUDE_BIN" -p "$scen" --output-format stream-json --verbose --permission-mode plan --max-turns 6 2>/dev/null </dev/null)"; rc=$?
+  rm -rf "$fx"
+  if [ -z "$stream" ]; then echo "  could not run (claude exit $rc, no output): not counted as followed or not followed"; continue; fi
+  ran=$((ran+1))
+  if printf '%s' "$stream" | grep -qiE -- "$expect"; then echo "  FOLLOWED: the expected behaviour appeared (/$expect/)"; pass=$((pass+1))
+  else echo "  NOT followed: /$expect/ did not appear in the tool-call trace"; fail=$((fail+1)); fi
+done <<EOF_IDS
+$ids
+EOF_IDS
+echo
+[ "$total" -gt 0 ] || { echo "kit skill-comply: no matching rule"; exit 2; }
+if [ "$ran" -eq 0 ]; then echo "kit skill-comply: NOT RUN: no rule could be executed. This is not a pass." >&2; exit 3; fi
+echo "compliance: $pass/$ran rule(s) followed ($fail not)"
+[ "$fail" -eq 0 ]

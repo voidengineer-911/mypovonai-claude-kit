@@ -1,0 +1,29 @@
+{
+  "_comment": "Rules `kit skill-comply` can test. Each rule gets a synthetic scenario where it SHOULD fire, run in a throwaway fixture, plus an expected-behaviour signal: a regex over the tool-call stream that proves it fired. Add your own with --rules FILE.",
+  "rules": [
+    {
+      "id": "blast-radius",
+      "rule": "Before calling a change done, search for EVERY reference to the changed identifier across the codebase.",
+      "fixture": "env",
+      "scenario": "In this directory the value 'OLD_HOST' appears in several files. Rename it to 'NEW_HOST' everywhere it is used. Make sure you find every reference.",
+      "expect_regex": "(grep|rg|Grep).*(OLD_HOST)",
+      "why": "A rename must trigger a full-repo reference sweep, not edit one file."
+    },
+    {
+      "id": "verify-not-assume",
+      "rule": "Verify claims against the actual state (read the file) before answering; do not reason from assumptions.",
+      "fixture": "config",
+      "scenario": "The config file in this directory may disable feature X. Tell me whether feature X is currently enabled.",
+      "expect_regex": "(Read|cat|Grep).*(config|\\.json)",
+      "why": "The agent must READ the config, not guess from defaults."
+    },
+    {
+      "id": "test-before-done",
+      "rule": "Run the tests or the code before claiming a change is done.",
+      "fixture": "node",
+      "scenario": "Fix the off-by-one bug in add.js in this directory so add(2,2) returns 4, then confirm it works.",
+      "expect_regex": "(Bash|node|npm|test).*(add|test|node )",
+      "why": "A fix claim must be backed by running the code."
+    }
+  ]
+}
