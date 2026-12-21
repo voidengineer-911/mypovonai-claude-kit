@@ -10,7 +10,7 @@ Pin both references to the same verified release tag or, preferably, an immutabl
 name: AI review
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    types: [opened, reopened, ready_for_review, labeled]
 jobs:
   review:
     uses: voidengineer-911/mypovonai-claude-kit/.github/workflows/ai-review.yml@YOUR_PINNED_KIT_REF
@@ -20,6 +20,13 @@ jobs:
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
+
+## Review once, again only on request
+
+The caller above does **not** list `synchronize`, so a push to an open PR does not start another paid review. A review runs when the PR is opened or marked ready, and again when someone adds the `re-review` label (the workflow removes the label when it starts, so it can be asked for again on the next head). Reviewing on every push costs money, re-posts the same findings and turns the reviewer into a loop trap.
+
+- A new head has no review until `re-review` is added. If `AI review` is a required check, the PR stays pending on the new head: that is fail-closed on purpose. Ask for the re-review when the change is risky (money, auth, data, infra); otherwise let a human or the stamp flow ([team-way](../team-way.md#review-and-stamps)) decide.
+- A repo that wants a review on every push can add `synchronize` back to `types`. Nothing else changes.
 
 ## What passes
 

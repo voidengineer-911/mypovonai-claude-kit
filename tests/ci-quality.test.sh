@@ -39,6 +39,10 @@ assert_contains "$fg" 'commits/$HEAD/statuses' "fork approval is bound to the de
 assert_contains "$fg" 'pulls/$PR' "fork workflow checks that the submitted head is still current"
 assert_contains "$fg" "size-stamp.mjs" "the fork gate demands an allowlisted author for the approval status"
 assert_contains "$(cat "$WFY")" "steps.verdict.outputs.passed == 'true'" "review labeling requires an explicit passing verdict"
+echo "AI review once: the documented caller does not review every push; a re-review label asks again"
+case "$(sed -n '/^[[:space:]]*types:/p' "$ROOT/docs/ci/ai-review.md")" in *synchronize*) bad "the caller types list still has synchronize" ;; *) ok "the caller types list has no synchronize" ;; esac
+assert_contains "$(sed -n '/^  classify:/,/^    outputs:/p' "$WFY")" "label.name == 're-review'" "a re-review label runs the classifier again"
+assert_contains "$(cat "$WFY")" "remove-label re-review" "the re-review label is consumed by the run"
 echo "review.mjs (gate on the model's findings; review-only)"
 OUT="$T/claude-out.json"
 MOCK="$T/mock-fetch.mjs"

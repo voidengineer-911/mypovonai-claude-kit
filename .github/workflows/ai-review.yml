@@ -8,7 +8,7 @@ name: AI review
 # Caller example (.github/workflows/ai-review.yml in YOUR repo):
 #   on:
 #     pull_request_target:
-#       types: [opened, synchronize, reopened, ready_for_review, labeled]
+#       types: [opened, reopened, ready_for_review, labeled]   # review once; add the label re-review to review again
 #   jobs:
 #     review:
 #       uses: voidengineer-911/mypovonai-claude-kit/.github/workflows/ai-review.yml@v0.2.0
@@ -54,9 +54,9 @@ concurrency:
 jobs:
   classify:
     name: AI review classify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'labeled'
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 're-review')
     outputs:
       risky: ${{ steps.paths.outputs.risky }}
     steps:
@@ -84,6 +84,8 @@ jobs:
           [ "$(git rev-parse refs/pr/head)" = "$HEAD" ] || { echo "::error::PR head moved while the job started; re-run"; exit 1; }
           # a new head invalidates any earlier pass: the label must always describe the CURRENT head
           gh pr edit "$PR" --remove-label ai-review-passed 2>/dev/null || true
+          # the re-review request is consumed by this run, so it can be asked for again on the next head
+          gh pr edit "$PR" --remove-label re-review 2>/dev/null || true
           git diff --name-status --no-renames "origin/$BASE_REF...refs/pr/head" > changed.txt
           node .kit/ci/ai-review/risky-paths.mjs < changed.txt > risky.txt
           if [ -s risky.txt ]; then
@@ -100,7 +102,7 @@ jobs:
   review:
     name: AI review
     needs: classify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft && needs.classify.outputs.risky == 'true'
     steps:
@@ -202,7 +204,7 @@ jobs:
 
   fork-gate:
     name: AI review fork gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     if: github.event.pull_request.head.repo.full_name != github.repository
     permissions:

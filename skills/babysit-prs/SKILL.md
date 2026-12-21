@@ -21,6 +21,8 @@ Drive every named open PR to `merged` (or an explicit blocked-report) in one sta
 - If several agents or sessions can act on the same PR, claim it first (a lock file, a PR label or a comment) and release it when it merges or you report it blocked, so two responders never fight over one PR.
 - Re-check `mergeable` and `statusCheckRollup` after every merge: a merge to main can invalidate sibling PRs (rebase or conflict cascade).
 - Post-merge deploy health checks can fire false alerts inside the deploy window. Wait out the window before alarming.
+- Never push to, rebase or update-branch a PR that is already in the merge queue: it leaves the queue and the group rebuilds. If main is red, only the fix for main merges until it is green.
+- Never admin-merge past a failing security check.
 - An AI reviewer that re-posts identical findings on every push is a loop trap: resolve conversations once, do not re-fix fixed findings.
 
 ## Red flags: you are about to fail
