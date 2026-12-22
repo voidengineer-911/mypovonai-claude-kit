@@ -9,7 +9,7 @@ Each lesson is symptom, cause, guard. A green result is not evidence until it ca
 
 ## Changed tests that did not run
 - **Symptom:** a PR changes `foo.test.ts`, CI is green, the file was filtered out by a glob, a shard list or a skip.
-- **Cause:** "no test files found" and "skipped" both exit 0.
+- **Cause:** a skipped test exits 0, and so does "no test files found" when the runner is told to pass with no tests.
 - **Guard:** a CI step compares the changed test paths in the diff with the runner's JSON report and fails when a changed test file was not collected or was skipped. "Skipped" is not "passed".
 
 ## A guard that passes without testing anything
