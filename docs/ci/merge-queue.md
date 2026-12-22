@@ -38,6 +38,6 @@ A starting template is in [`ci/templates/ci-quick-lane.yml`](../../ci/templates/
 
 ## Keep the batches full
 
-A queue only helps if something is in it. With several builders the controller keeps stamped PRs flowing to the gate at once, red-fixers repair reds the moment they appear, and the reviewer loops on each new head. See [team-way.md](../team-way.md).
+A queue only helps if something is in it. With several builders the controller keeps stamped PRs flowing to the gate at once, red-fixers repair reds the moment they appear, and the reviewer picks up each change as soon as it is final. See [team-way.md](../team-way.md).
 
 Related: [merge-safety](../tools/merge-safety.md), [ai-review](ai-review.md).

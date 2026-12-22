@@ -11,6 +11,8 @@ name: AI review
 #       types: [opened, reopened, ready_for_review, labeled]   # review once; add the label re-review to review again
 #   jobs:
 #     review:
+#       # keep this filter HERE: a job skipped inside the called workflow would count as a passed required check
+#       if: github.event.action != 'labeled' || github.event.label.name == 're-review' || github.event.pull_request.head.repo.full_name != github.repository
 #       uses: voidengineer-911/mypovonai-claude-kit/.github/workflows/ai-review.yml@v0.2.0
 #       with: { kit-ref: v0.2.0 }
 #       secrets: { ANTHROPIC_API_KEY: "${{ secrets.ANTHROPIC_API_KEY }}" }
@@ -56,7 +58,7 @@ jobs:
     name: AI review classify
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' || github.event.label.name == 're-review')
+    if: github.event.pull_request.head.repo.full_name == github.repository
     outputs:
       risky: ${{ steps.paths.outputs.risky }}
     steps:

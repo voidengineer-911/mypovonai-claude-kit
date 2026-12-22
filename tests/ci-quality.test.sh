@@ -41,7 +41,12 @@ assert_contains "$fg" "size-stamp.mjs" "the fork gate demands an allowlisted aut
 assert_contains "$(cat "$WFY")" "steps.verdict.outputs.passed == 'true'" "review labeling requires an explicit passing verdict"
 echo "AI review once: the documented caller does not review every push; a re-review label asks again"
 case "$(sed -n '/^[[:space:]]*types:/p' "$ROOT/docs/ci/ai-review.md")" in *synchronize*) bad "the caller types list still has synchronize" ;; *) ok "the caller types list has no synchronize" ;; esac
-assert_contains "$(sed -n '/^  classify:/,/^    outputs:/p' "$WFY")" "label.name == 're-review'" "a re-review label runs the classifier again"
+# GitHub counts a SKIPPED required check as passed. If the called workflow skipped its own jobs on an unrelated label, any
+# label would turn "AI review" green on a head nobody reviewed. So the filter sits in the caller (then no check is created
+# and the required one stays pending), and the called workflow never looks at the label.
+assert_contains "$(cat "$ROOT/docs/ci/ai-review.md")" "if: github.event.action != 'labeled' || github.event.label.name == 're-review' || github.event.pull_request.head.repo.full_name != github.repository" "the documented caller filters labels (re-review, or any label on a fork)"
+assert_contains "$(sed -n '1,/^on:/p' "$WFY")" "github.event.label.name == 're-review'" "the caller example in the workflow header has the same filter"
+case "$(sed -n '/^jobs:/,$p' "$WFY" | grep -E '^    if:')" in *label*) bad "a job in the called workflow is skipped by label: a skipped required check passes" ;; *) ok "no job in the called workflow is skipped by label" ;; esac
 assert_contains "$(cat "$WFY")" "remove-label re-review" "the re-review label is consumed by the run"
 echo "review.mjs (gate on the model's findings; review-only)"
 OUT="$T/claude-out.json"
