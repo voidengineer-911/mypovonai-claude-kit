@@ -36,3 +36,5 @@ kit host-lock <command...>
 ```
 
 Runs a heavy command (a full test suite) while holding a host-wide lock, so only one runs at a time. It queues and never skips; re-entrant (a hook that takes the same lock as its parent does not wait on itself); a dead owner never wedges the queue (the lock is a directory holding a pid). `KIT_HOST_LOCK_MAX_WAIT_S` (default 3600): after that it exits 75 instead of running unlocked.
+
+See also [batched merge queue and quick PR lane](../ci/merge-queue.md): the gate refuses zero checks, the queue batches the rest.

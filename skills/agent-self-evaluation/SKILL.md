@@ -25,6 +25,7 @@ Every item ends in exactly one of `done(<evidence>)` or `skip: <reason>`. A sile
 - [ ] **Every datum has a surface**: any new field or table with business meaning has a view or edit path.
 - [ ] **Docs parity**: docs updated in the SAME change.
 - [ ] **Tests and verification actually ran**: pass/fail with output, not assumed. Claims checked against actual state (runtime, database, CI), not defaults.
+- [ ] **Test fails without the change**: the new or changed test was seen RED against the old code (or with the fix reverted), and the changed test files appear in the runner's report as run, not skipped. "No test files found" is not a pass.
 - [ ] **Security and scaling gates**: the project's own security and performance rules that apply to this change were checked.
 
 ## Output

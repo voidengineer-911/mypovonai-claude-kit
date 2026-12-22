@@ -127,6 +127,7 @@ After `gh pr merge` (trusted orgs only) the `post-merge-auto-cleanup` hook sweep
 | | `kit gate-guard` | re-enable and flag disabled, never-run or stale CI gates |
 | | `kit merge-train`, `kit drain` | ordered queue and the merge loop, through `kit merge-gate` |
 | PR quality CI ([ai-review](docs/ci/ai-review.md), [pr-quality](docs/ci/pr-quality.md)) | reusable workflows | AI review with your own API key (fail-closed, fork-safe); PR body, slop baseline and capability ratchet checks |
+| Delivery playbooks ([team way](docs/team-way.md), [merge queue](docs/ci/merge-queue.md), [verification lessons](docs/verification-lessons.md), [public repo checklist](docs/public-repo-checklist.md)) | docs + `ci/templates/ci-quick-lane.yml` + `lib/templates/CLAUDE.snippet.md` | controller / builders / reviewer / verifiers, batched queue with a quick PR lane, failing-first tests, review stamps on the exact head, "a hook block means stop", public-repo hygiene |
 | Supply chain ([docs](docs/tools/supply-chain.md)) | `kit fleet-dep-audit` | audit every lockfile (npm, pnpm, yarn, bun) under some folders, OSV fix paths |
 | | `kit scan-lockfile`, `kit check-provenance` | scan what is deployed, not a stale checkout; vendored-code provenance gate |
 | Session ([docs](docs/tools/session.md)) | `kit handoff` | per-session handoff files and a SessionStart menu |
