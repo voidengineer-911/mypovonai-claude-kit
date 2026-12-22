@@ -10,10 +10,20 @@ Pin both references to the same verified release tag or, preferably, an immutabl
 name: AI review
 on:
   pull_request_target:
-    types: [opened, reopened, ready_for_review, labeled]
+    types: [opened, reopened, ready_for_review, labeled, edited]
+  merge_group:
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  statuses: read
 jobs:
   review:
-    if: github.event.action != 'labeled' || github.event.label.name == 're-review' || github.event.pull_request.head.repo.full_name != github.repository
+    if: >-
+      github.event_name == 'merge_group' ||
+      (github.event.pull_request.draft == false &&
+      (github.event.action != 'labeled' || github.event.label.name == 're-review' || github.event.pull_request.head.repo.full_name != github.repository) &&
+      (github.event.action != 'edited' || github.event.changes.base != null))
     uses: voidengineer-911/mypovonai-claude-kit/.github/workflows/ai-review.yml@YOUR_PINNED_KIT_REF
     with:
       kit-ref: YOUR_PINNED_KIT_REF
@@ -22,12 +32,17 @@ jobs:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
 
+In branch protection, require all three checks: `review / AI review classify`, `review / AI review` and `review / AI review fork gate` (GitHub prefixes each with the caller's job name). A fork PR skips the first two and a same-repository PR skips the third, and GitHub counts a skipped required check as passed, so leaving one out leaves a way around the review.
+
+**Keep the `if:` on the caller job.** When the caller job is skipped, the three checks are never created and stay pending. A filter inside the called workflow would skip them instead, and any label or draft could turn an unreviewed head green.
+
 ## Review once, again only on request
 
-The caller above does **not** list `synchronize`, so a push to an open PR does not start another paid review. A review runs when the PR is opened or marked ready, and again when someone adds the `re-review` label (the workflow removes the label when it starts, so it can be asked for again on the next head). Reviewing on every push costs money, re-posts the same findings and turns the reviewer into a loop trap.
+The caller does **not** list `synchronize`, so a push to an open PR does not start another paid review. A review runs when a PR is opened or marked ready, when its base branch changes, and when someone adds the `re-review` label (the workflow removes the label when it starts, so it can be asked for again on the next head). Reviewing on every push costs money and re-posts the same findings.
 
-- A new head has no review until `re-review` is added. Require both `review / AI review classify` and `review / AI review` in branch protection (GitHub prefixes them with the caller's job name), and the PR stays pending on the new head: that is fail-closed on purpose. Ask for the re-review when the change is risky (money, auth, data, infra); otherwise let a human or the stamp flow ([team-way](../team-way.md#review-and-stamps)) decide.
-- Keep the `if:` line on the caller job. GitHub counts a skipped required check as passed, so a filter inside the called workflow would let any label turn the check green on a head nobody reviewed. When the caller job is skipped, the inner checks are never created and stay pending. Without the line, every label starts a paid review.
+- A new head stays pending until `re-review` is added: that is fail-closed on purpose. Push the final version, then ask once.
+- Drafts are not reviewed. If a workflow marks a PR ready with `GITHUB_TOKEN`, GitHub starts no run for it, so add `re-review` yourself.
+- In a merge queue all three checks are skipped and count as passed: every PR had to pass them to enter the queue.
 - A repo that wants a review on every push can add `synchronize` back to `types`. Nothing else changes.
 
 ## What passes

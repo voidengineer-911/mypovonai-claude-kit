@@ -5,17 +5,8 @@ name: AI review
 # On forks or 400 KB+ diffs, require a kit/review success status on the exact head
 # from a configured stamp creator. Labels can trigger reevaluation, not approve code.
 #
-# Caller example (.github/workflows/ai-review.yml in YOUR repo):
-#   on:
-#     pull_request_target:
-#       types: [opened, reopened, ready_for_review, labeled]   # review once; add the label re-review to review again
-#   jobs:
-#     review:
-#       # keep this filter HERE: a job skipped inside the called workflow would count as a passed required check
-#       if: github.event.action != 'labeled' || github.event.label.name == 're-review' || github.event.pull_request.head.repo.full_name != github.repository
-#       uses: voidengineer-911/mypovonai-claude-kit/.github/workflows/ai-review.yml@v0.2.0
-#       with: { kit-ref: v0.2.0 }
-#       secrets: { ANTHROPIC_API_KEY: "${{ secrets.ANTHROPIC_API_KEY }}" }
+# Copy the caller from docs/ci/ai-review.md, including its `if:`. No job here may skip itself by label or draft: GitHub
+# counts a skipped required check as passed. Filters belong on the caller job.
 on:
   workflow_call:
     inputs:
@@ -106,7 +97,7 @@ jobs:
     needs: classify
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft && needs.classify.outputs.risky == 'true'
+    if: github.event.pull_request.head.repo.full_name == github.repository && needs.classify.outputs.risky == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -208,7 +199,7 @@ jobs:
     name: AI review fork gate
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    if: github.event.pull_request.head.repo.full_name != github.repository
+    if: github.event_name != 'merge_group' && github.event.pull_request.head.repo.full_name != github.repository
     permissions:
       contents: read
       pull-requests: read

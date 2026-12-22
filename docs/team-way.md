@@ -1,6 +1,6 @@
 # Team way: controller, builders, reviewer, verifiers
 
-A working pattern for one owner running several AI agents (or people) on one repo without them stepping on each other. Every rule has an enforcer or is marked "stated only".
+A working pattern for one owner running several AI agents (or people) on one repo without them stepping on each other.
 
 ## Roles
 

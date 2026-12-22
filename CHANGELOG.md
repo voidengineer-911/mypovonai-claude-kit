@@ -3,7 +3,7 @@
 ## Unreleased
 
 - docs: team way (roles, failing-first, review stamps on the exact head, hook block = stop), batched merge queue + quick PR lane with a template workflow, verification lessons, public repo checklist, a CLAUDE.md snippet for agents
-- ai-review: the documented caller no longer reviews on every push (`synchronize` dropped); the `re-review` label asks for another review. The label filter is an `if:` on the caller job: copy it, because a job skipped inside the called workflow counts as a passed required check; the reusable workflow now runs on `ubuntu-24.04`
+- ai-review: the documented caller no longer reviews on every push; the `re-review` label asks for another review, and a changed base branch starts one. **Copy the new caller and require all three checks.** Its `if:` replaces the filters inside the called workflow: a job skipped there counted as a passed required check, so a draft or an unrelated label could pass an unreviewed head. Works in a merge queue; runs on `ubuntu-24.04`
 - skills: `agent-self-evaluation` gains a "test fails without the change" gate; `babysit-prs` gains queue-safety rules
 
 ## v0.2.0 (unreleased source)
