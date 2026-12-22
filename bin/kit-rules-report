@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# kit-rules-report - what your agent rules cost and where they are stale: kit rules-report [--dir PROJECT] [--claude-dir DIR]
+# kit-summary: bytes of rules loaded per session, the same text loaded twice, dead paths in rules, shouting per file
+#
+# WHY. Rules files grow and nobody rereads them. Every byte is paid for in every session, a dead path sends the agent
+# looking for something that is gone, and the same text loaded twice costs twice and drifts apart. Four lists:
+#   loaded      CLAUDE.md, CLAUDE.local.md, AGENTS.md, rules without `paths:`, @imports, MEMORY.md, skill descriptions
+#   twice       different files with the same text that both load
+#   not found   paths named in rules, skills, commands and agents that do not exist
+#   shouting    NEVER / ALWAYS / MUST / CRITICAL... per file (a real safety rule may keep its word; a pile-up helps nobody)
+#
+#   --dir         the project to look at (default: the current directory)
+#   --claude-dir  the user-level Claude folder (default: ~/.claude)
+# Read-only: it changes nothing and prints file names and counts, never the text of a rule. It reports candidates; the
+# `rules-check` skill and Claude Code's `/doctor prompt-audit` do the judging. Exit: always 0, it is a report, not a gate.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/args.sh
+. "$HERE/../lib/args.sh"; args_help "${BASH_SOURCE[0]}" "$@"
+dir="."; claude="$HOME/.claude"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir) dir="${2:-}"; shift; [ $# -eq 0 ] || shift ;;
+    --claude-dir) claude="${2:-}"; shift; [ $# -eq 0 ] || shift ;;
+    *) echo "kit rules-report: unknown argument '$1' (try --help); nothing was checked"; exit 0 ;;
+  esac
+done
+[ -n "$dir" ] && [ -d "$dir" ] || { echo "kit rules-report: no such folder: '$dir'; nothing was checked"; exit 0; }
+python3 -I "$HERE/../lib/rules_report.py" "$dir" "$claude" || echo "kit rules-report: did not finish; treat the report as incomplete"
+exit 0

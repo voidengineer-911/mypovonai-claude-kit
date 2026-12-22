@@ -9,7 +9,7 @@
     {
       "name": "mypovonai-claude-kit",
       "source": "./",
-      "description": "Guard rails and disk-cheap worktrees for Claude Code: 9 guard hooks and 5 helpers, one worktree per task with cloned dependencies, safe cleanup, merge and CI safety tools, session handoff and memory, 14 skills.",
+      "description": "Guard rails and disk-cheap worktrees for Claude Code: 9 guard hooks and 5 helpers, one worktree per task with cloned dependencies, safe cleanup, merge and CI safety tools, session handoff and memory, 15 skills.",
       "version": "0.2.0",
       "license": "MIT",
       "keywords": [

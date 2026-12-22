@@ -23,9 +23,9 @@ import urllib.error
 import urllib.request
 
 API = "https://console.neon.tech/api/v2"
-# Plan figures change: override with env NEON_CU_HOUR_USD / NEON_INCLUDED_CU_H (defaults: Launch plan when written).
+# Launch plan, neon.com/pricing, checked 2026-12-23: $0.106 per CU-hour, no included hours. Override for another plan.
 CU_HOUR_USD = float(os.environ.get("NEON_CU_HOUR_USD", "0.106"))
-INCLUDED_CU_H = float(os.environ.get("NEON_INCLUDED_CU_H", "300"))
+INCLUDED_CU_H = float(os.environ.get("NEON_INCLUDED_CU_H", "0"))
 DEFAULT_SUSPEND_S = 300  # what suspend_timeout_seconds=0 actually means
 
 C = {
@@ -86,7 +86,7 @@ def collect(tok):
             "avg_cu": (cu_h / active_h) if active_h else 0.0,
             "min_cu": eps[0].get("autoscaling_limit_min_cu") if eps else None,
             "max_cu": eps[0].get("autoscaling_limit_max_cu") if eps else None,
-            # 0 does NOT mean "never suspend" - it means "use the default".
+            # 0 means "use the default", NOT "never suspend"; -1 is the value that never suspends.
             "suspend_s": (eps[0].get("suspend_timeout_seconds") or DEFAULT_SUSPEND_S) if eps else None,
             "suspend_raw": eps[0].get("suspend_timeout_seconds") if eps else None,
             "storage_gb": full.get("synthetic_storage_size", 0) / 1e9,
@@ -111,8 +111,9 @@ def findings(p):
         # If it never sleeps, the whole floor is billed 24/7.
         f.append(("crit", "N1",
                   f"NEVER SLEEPS - awake {ratio*100:.0f}% of the period "
-                  f"({p['active_h']:.0f}/{p['elapsed_h']:.0f} h). Something resets the "
-                  f"{p['suspend_s']}s suspend timer. Find the pinner.", 0))
+                  f"({p['active_h']:.0f}/{p['elapsed_h']:.0f} h). "
+                  + ("Scale to zero is switched off." if p["suspend_raw"] == -1 else
+                     f"Something resets the {p['suspend_s']}s suspend timer. Find the pinner."), 0))
     elif ratio > 0.5:
         f.append(("warn", "N1", f"awake {ratio*100:.0f}% of the period - check for a pinner", 0))
 
@@ -143,6 +144,8 @@ def findings(p):
                   f"history retention {p['history_h']}h on a low-traffic project - "
                   f"storage you pay for; confirm it is deliberate", 0))
 
+    if p["suspend_raw"] == -1:
+        f.append(("warn", "", "suspend_timeout_seconds=-1: scale to zero is OFF, this compute never suspends", 0))
     if p["suspend_raw"] == 0:
         f.append(("dim", "", "suspend_timeout_seconds=0 means DEFAULT 300s, not 'never'", 0))
 
@@ -239,9 +242,9 @@ def main():
     over = max(0, total_proj - INCLUDED_CU_H)
     print(f"{'TOTAL':22} {total_now:7.1f} {'':7} {'':6} {'':5} {'':5} {'':5} "
           f"{total_proj:8.0f} {total_proj*CU_HOUR_USD:7.2f}")
-    print(f"\n  projected month: {total_proj:.0f} CU-h | {INCLUDED_CU_H} included in the plan "
-          f"| over by {over:.0f} = {color(f'${over*CU_HOUR_USD:.2f}', 'crit' if over else 'ok')} "
-          f"on top of the base plan fee")
+    print(f"\n  projected month: {total_proj:.0f} CU-h | {INCLUDED_CU_H:.0f} included "
+          f"| billed {over:.0f} = {color(f'${over*CU_HOUR_USD:.2f}', 'crit' if over else 'ok')} "
+          f"of compute at ${CU_HOUR_USD}/CU-h (storage is extra)")
 
     print(color(f"\n{'='*78}\nfindings (ranked by saving)\n{'='*78}", "b"))
     any_f = False
@@ -264,8 +267,8 @@ def main():
 
     print(color("\n  Fix order: delete/downgrade idle projects -> lower min_cu -> remove "
                 "pinners -> only then query tuning.", "dim"))
-    print(color("  Autosuspend CANNOT go below 300s on Launch (HTTP 412). Lowering it is "
-                "never the lever.", "dim"))
+    print(color("  On Launch autosuspend is fixed at 300s (or off), so lowering it is not an "
+                "option there.", "dim"))
 
     if a.repo:
         scan_repo(pathlib.Path(a.repo).resolve())

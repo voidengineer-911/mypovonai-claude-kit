@@ -41,7 +41,7 @@ In branch protection, require all three checks: `review / AI review classify`, `
 The caller does **not** list `synchronize`, so a push to an open PR does not start another paid review. A review runs when a PR is opened or marked ready, when its base branch changes, and when someone adds the `re-review` label (the workflow removes the label when it starts, so it can be asked for again on the next head). Reviewing on every push costs money and re-posts the same findings.
 
 - A new head stays pending until `re-review` is added: that is fail-closed on purpose. Push the final version, then ask once.
-- Drafts are not reviewed. If a workflow marks a PR ready with `GITHUB_TOKEN`, GitHub starts no run for it, so add `re-review` yourself.
+- Drafts are not reviewed. If a workflow marks a PR ready or changes its base branch with `GITHUB_TOKEN`, GitHub starts no run for it, so add `re-review` yourself.
 - In a merge queue all three checks are skipped and count as passed: every PR had to pass them to enter the queue.
 - A repo that wants a review on every push can add `synchronize` back to `types`. Nothing else changes.
 

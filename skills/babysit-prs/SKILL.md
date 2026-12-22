@@ -6,12 +6,12 @@ description: Use when asked to merge open PRs, watch a PR until merged, "make al
 # Babysit PRs to Merge
 
 ## Overview
-Drive every named open PR to `merged` (or an explicit blocked-report) in one standing loop. The loop must survive Monitor timeouts: the documented failure mode is a Monitor silently dying (`[Monitor timed out - re-arm if needed.]`) while a PR sat blocked, so the babysit stopped without anyone noticing.
+Drive every named open PR to `merged` (or an explicit blocked-report) in one standing loop. The loop must survive Monitor timeouts, because a Monitor that expires quietly leaves a blocked PR with nobody watching.
 
 ## Loop
 1. **Enumerate**: `gh pr list -R <owner/repo> --state open --json number,title,mergeable,statusCheckRollup`.
 2. **Triage each PR** into: `green` (merge now), `pending` (checks running), `fixable` (failing check with a code cause), `blocked` (conflict, review required, or a third-party/environment failure only a human can resolve).
-3. **Merge greens** through the checks, never around them. Respect the repo's merge method. Never merge past a failing security check.
+3. **Merge greens** through the checks, never around them. Respect the repo's merge method.
 4. **Fix fixables** in their OWN worktree (`new-task-worktree.sh`), never in the root checkout.
 5. **Watch pendings** with Monitor. **On any Monitor timeout, re-arm it immediately**: a timeout is a scheduling event, not a completion. The loop ends only when every PR is merged or reported blocked.
 6. **Report blockeds** once, with the unblock condition, then keep watching the rest.

@@ -5,7 +5,7 @@ description: Railway deployment and operations traps. Use when deploying to Rail
 
 # Railway Ops
 
-A pre-flight check before running `railway` commands or touching `railway.json`. Each trap is one that silently did the wrong thing in production.
+A pre-flight check before running `railway` commands or touching `railway.json`.
 
 ## CLI v4 has no `--unset`: delete a variable through the GraphQL API
 
@@ -18,7 +18,7 @@ curl -s -X POST 'https://backboard.railway.com/graphql/v2' \
 # expects {"data":{"variableDelete":true}}
 ```
 
-Use an API token created in the Railway dashboard (the CLI's own login token lives in the OS keychain, not in `~/.railway/config.json`, which only holds project/environment/service link ids). The change is queued: `railway redeploy --service <name> --yes` rolls a new instance. Verify with `railway variables --service <name> --kv` AND confirm the running behaviour changed: for variables used as code skip-predicates, the config view is not runtime truth. A GraphQL `200` with an `errors` array is not success; read the body.
+Use an API token created in the Railway dashboard, so you can revoke it on its own. `~/.railway/config.json` holds the CLI's login token (`user.token`, `user.accessToken`) next to the project, environment and service link ids: treat the file as a secret, and never print or paste it. The change is queued: `railway redeploy --service <name> --yes` rolls a new instance. Verify with `railway variables --service <name> --kv` AND confirm the running behaviour changed: for variables used as code skip-predicates, the config view is not runtime truth. A GraphQL `200` with an `errors` array is not success; read the body.
 
 ## `railway.json` lives in the SERVICE's root directory
 

@@ -5,7 +5,7 @@ description: Use when auditing Neon Postgres projects for misconfiguration or un
 
 # Neon misconfiguration audit
 
-Neon bills **compute**, not queries. Storage and branches are usually noise, so the audit reduces to two numbers per project:
+Neon bills **compute**, not queries. On the Launch plan that is $0.106 per CU-hour with no included hours, and $0.35 per GB-month of storage; Scale is $0.222 per CU-hour (neon.com/pricing, checked 2026-12-23). Storage and branches are usually noise, so the audit reduces to two numbers per project:
 
 ```
 CU-h  =  active_hours  x  average_CU
@@ -22,7 +22,7 @@ python3 <skill dir>/scripts/neon-audit.py             # all projects
 python3 <skill dir>/scripts/neon-audit.py --repo .    # also scan a repo for compute pinners
 ```
 
-It needs `NEON_API_KEY` (or the neonctl credentials file) and is **read-only**: it never PATCHes an endpoint. Plan figures are overridable with `NEON_CU_HOUR_USD` and `NEON_INCLUDED_CU_H` because plans change. Confirm each finding in the repo before proposing a change.
+It needs `NEON_API_KEY` (or the neonctl credentials file) and is **read-only**: it never PATCHes an endpoint. Its price defaults to the Launch figure above; set `NEON_CU_HOUR_USD` (and `NEON_INCLUDED_CU_H` if your contract includes hours) for another plan. Confirm each finding in the repo before proposing a change.
 
 ## Factor 1: active hours (is it ever asleep?)
 
@@ -61,8 +61,8 @@ Do not assume a `setInterval` pins Postgres: most touch Redis or memory. Only a 
 
 ## Facts that get misread: check before asserting
 
-- **`suspend_timeout_seconds: 0` means "use the default (300 s)", not "never suspend".** Report the effective value.
-- **You cannot lower autosuspend below the plan minimum**: the API rejects it (HTTP 412). So lowering the timeout is never the lever. The levers are: remove the pinner, lower `min_cu`, delete idle projects.
+- **`suspend_timeout_seconds: 0` means "use the plan default (300 s)", not "never suspend".** `-1` is the value that never suspends. Report the effective value.
+- **You cannot lower autosuspend below the plan minimum**: the API rejects it. Launch is fixed at 5 minutes (or off); Scale allows 1 minute to 1 week. So on Launch the levers are: remove the pinner, lower `min_cu`, delete idle projects.
 - **A deleted project vanishes from the API but not from the invoice.** An audit run right after a deletion under-reports the coming bill. Note the date and add back what it consumed, or wait a full billing period before declaring the saving.
 - The personal user may report `plan: free`; the real plan is on the organisation (`GET /organizations/{org_id}`). `neonctl` has no `endpoints` command; use `GET /projects/{id}/endpoints`.
 

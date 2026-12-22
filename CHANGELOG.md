@@ -4,6 +4,8 @@
 
 - docs: team way (roles, failing-first, review stamps on the exact head, hook block = stop), batched merge queue + quick PR lane with a template workflow, verification lessons, public repo checklist, a CLAUDE.md snippet for agents
 - ai-review: the documented caller no longer reviews on every push; the `re-review` label asks for another review, and a changed base branch starts one. **Copy the new caller and require all three checks.** Its `if:` replaces the filters inside the called workflow: a job skipped there counted as a passed required check, so a draft or an unrelated label could pass an unreviewed head. Works in a merge queue; runs on `ubuntu-24.04`
+- new skill `rules-check` and command `kit rules-report`: audit your own CLAUDE.md, skills, commands and agents (duplicates, contradictions, stale facts, shouting, history, text loaded twice)
+- skills corrected: Neon `suspend_timeout_seconds` `0` is the plan default (300 s) and `-1` is never suspend; `neon-audit` uses the current Launch price with no included hours (it assumed 300) and reports a compute whose scale to zero is off; `railway-ops` says where the CLI login token really is
 - skills: `agent-self-evaluation` gains a "test fails without the change" gate; `babysit-prs` gains queue-safety rules
 
 ## v0.2.0 (unreleased source)

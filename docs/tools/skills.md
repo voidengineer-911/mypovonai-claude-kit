@@ -1,6 +1,6 @@
 # Skills
 
-Fourteen Claude Code skills, linked into `~/.claude/skills/` by `install.sh`. A skill is a prompt Claude loads when its description matches the task; these encode a method, not a tool.
+Fifteen Claude Code skills, linked into `~/.claude/skills/` by `install.sh`. A skill is a prompt Claude loads when its description matches the task; these encode a method, not a tool.
 
 | Skill | Use it when | What it checks |
 |---|---|---|
@@ -9,6 +9,7 @@ Fourteen Claude Code skills, linked into `~/.claude/skills/` by `install.sh`. A 
 | `benchmark-vet` | before quoting a measured number (p95, speedup, cost) | nine questions (errors next to latency, did the work happen, warmup, sample size, baseline, why not double...) and a verdict: VERIFIED, NOT VERIFIED or INCONCLUSIVE |
 | `babysit-prs` | "merge the open PRs", "watch CI until green" | one standing loop to merged-or-blocked that survives Monitor timeouts and never merges around a failing check |
 | `correct` | you were corrected, or a mistake repeats | encode the lesson in the strongest guard (architecture, types, lint, test, hook) before prose, prove the guard fails on the real past mistake, keep a rule-to-guard map, propose retiring rules that became impossible to break |
+| `rules-check` | your CLAUDE.md, skills, commands or agents have grown, contradict each other or are ignored | each rule once, no contradictions, facts still true, plain sentences with a reason, no history, nothing loaded twice; proposes edits and asks, never loosens a safety rule. Starts from [`kit rules-report`](extras.md) |
 | `audit-from-source` | you are handed an article, video or post about failure modes and asked to audit a repo against it | the whole chain without re-prompting: ingest, derive a lens, audit, keep the lens, fix, PR to merged, post-merge sweep |
 | `ecosystem-research` | before building in an unfamiliar domain | mine GitHub issues, HN and Stack Overflow for real production failures; every pitfall needs a live issue URL, 3 or more independent reports and a concrete mitigation |
 | `session-mining` | "what do my past sessions reveal?" | extract user-side text from transcripts mechanically, fan out analysis, turn repeated rituals into skills; includes the passive "instinct loop" design |

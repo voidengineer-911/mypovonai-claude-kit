@@ -24,7 +24,7 @@ inst="$(grep -oE '"[a-z][a-z-]*\.sh"' "$ROOT/install.sh" | tr -d '"' | sort | tr
 plug="$(pyget "$ROOT/hooks/hooks.json" '" ".join(sorted(h["command"].split("/hooks/")[1].rstrip("\"") for ev in d["hooks"].values() for g in ev for h in g["hooks"]))')"
 assert_eq "$(printf '%s' "$plug" | tr ' ' '\n' | sort | tr '\n' ' ')" "$inst" "install.sh and hooks.json wire the same hook files"
 n_skills=$(find "$ROOT/skills" -mindepth 2 -maxdepth 2 -name SKILL.md | wc -l | tr -d ' ')
-assert_eq 14 "$n_skills" "14 skills ship"
+assert_eq 15 "$n_skills" "15 skills ship"
 # the counts in the descriptions are checked against what ships, so they cannot drift again
 n_guard=$(pyget "$ROOT/hooks/hooks.json" 'len({h["command"] for g in d["hooks"]["PreToolUse"] for h in g["hooks"]})')
 n_help=$(pyget "$ROOT/hooks/hooks.json" 'len({h["command"] for g in d["hooks"]["PostToolUse"] for h in g["hooks"]})')
@@ -32,7 +32,7 @@ assert_eq "9 2" "$n_guard $n_help" "9 guard hooks (PreToolUse) and 2 helpers (Po
 for f in "$ROOT/.claude-plugin/plugin.json" "$ROOT/.claude-plugin/marketplace.json" "$ROOT/README.md"; do
   assert_contains "$(cat "$f")" "$n_skills skills" "$(basename "$f") says $n_skills skills"
   assert_contains "$(cat "$f")" "$n_guard guard" "$(basename "$f") says $n_guard guard hooks"
-  case "$(cat "$f")" in *"10 hooks"*|*"11 skills"*) bad "$(basename "$f") still has a stale count" ;; *) ok "$(basename "$f") has no stale count" ;; esac
+  case "$(cat "$f")" in *"10 hooks"*|*"11 skills"*|*"14 skills"*) bad "$(basename "$f") still has a stale count" ;; *) ok "$(basename "$f") has no stale count" ;; esac
 done
 
 # a skill whose description says to load it BEFORE acting must be model-invocable (it was manual-only until 0.2.0)
