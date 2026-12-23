@@ -1,0 +1,41 @@
+# Template: quick lane on pull_request, slow lanes only in the merge queue.
+# Copy to .github/workflows/ci.yml and replace the run: lines with your commands.
+# Pin the runner image (ubuntu-24.04, not ubuntu-latest) so an image bump cannot break the suite silently.
+name: CI
+on:
+  pull_request:
+  merge_group:
+permissions:
+  contents: read
+concurrency:
+  # cancel superseded PR runs only; never cancel a queue run
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'merge_group' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  quick:
+    name: quick lane
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "lint, types, tests for the changed code, guard tests, bundle size, secret scan"
+  slow:
+    name: slow lane (queue only)
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "end-to-end, browser, first-run journeys, accessibility sweeps"
+  # The ONE required check. It runs on both triggers, so a PR can enter the queue.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [quick, slow]
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          # slow is skipped on a PR (fine) but must not have failed or been cancelled in the queue
+          [ "${{ needs.quick.result }}" = "success" ] || exit 1
+          case "${{ needs.slow.result }}" in success|skipped) ;; *) exit 1 ;; esac
+          if [ "${{ github.event_name }}" = "merge_group" ] && [ "${{ needs.slow.result }}" != "success" ]; then exit 1; fi

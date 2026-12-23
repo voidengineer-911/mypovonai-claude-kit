@@ -39,6 +39,35 @@ assert_contains "$fg" 'commits/$HEAD/statuses' "fork approval is bound to the de
 assert_contains "$fg" 'pulls/$PR' "fork workflow checks that the submitted head is still current"
 assert_contains "$fg" "size-stamp.mjs" "the fork gate demands an allowlisted author for the approval status"
 assert_contains "$(cat "$WFY")" "steps.verdict.outputs.passed == 'true'" "review labeling requires an explicit passing verdict"
+echo "AI review once: the documented caller does not review every push; a re-review label asks again"
+case "$(sed -n '/^[[:space:]]*types:/p' "$ROOT/docs/ci/ai-review.md")" in *synchronize*) bad "the caller types list still has synchronize" ;; *) ok "the caller types list has no synchronize" ;; esac
+# GitHub counts a SKIPPED required check as passed. A job the called workflow skips by itself (label, draft) would therefore
+# turn "AI review" green on a head nobody reviewed. So every filter sits on the caller job (then the inner checks are never
+# created and stay pending), and this evaluates the documented filter for each event.
+cat > "$T/caller-if.mjs" <<'CALLER_JS'
+import { readFileSync } from 'node:fs';
+const expr = readFileSync(process.argv[2], 'utf8').match(/\n    if: >-\n((?:      .*\n)+)    uses:/)?.[1];
+if (!expr) { console.log('no caller filter documented'); process.exit(1); }
+const same = 'o/r';
+const pr = (action, x = {}) => ({ event_name: 'pull_request_target', repository: same, event: { action, label: { name: x.label ?? null }, changes: { base: x.base ?? null }, pull_request: { draft: !!x.draft, head: { repo: { full_name: x.fork ? 'f/r' : same } } } } });
+const runs = (github) => !!new Function('github', `return (${expr});`)(github);
+const cases = [
+  ['opened', pr('opened'), true], ['reopened', pr('reopened'), true], ['marked ready', pr('ready_for_review'), true],
+  ['re-review label', pr('labeled', { label: 're-review' }), true], ['any other label', pr('labeled', { label: 'docs' }), false],
+  ['any label on a fork', pr('labeled', { label: 'docs', fork: true }), true],
+  ['draft opened', pr('opened', { draft: true }), false], ['re-review on a draft', pr('labeled', { label: 're-review', draft: true }), false],
+  ['title edited', pr('edited'), false], ['base branch changed', pr('edited', { base: { ref: {} } }), true],
+  ['merge queue', { event_name: 'merge_group', repository: same, event: { action: 'checks_requested' } }, true],
+];
+const wrong = cases.filter(([, g, want]) => runs(g) !== want).map(([n]) => n);
+console.log(wrong.length ? `wrong for: ${wrong.join(', ')}` : 'ok');
+CALLER_JS
+assert_eq ok "$(node "$T/caller-if.mjs" "$ROOT/docs/ci/ai-review.md")" "the documented caller runs a review exactly when one is due (11 events)"
+jobs_if="$(sed -n '/^jobs:/,$p' "$WFY" | grep -E '^    if:')"
+case "$jobs_if" in *label*|*draft*) bad "a job in the called workflow skips itself by label or draft: a skipped required check passes" ;; *) ok "no job in the called workflow skips itself by label or draft" ;; esac
+assert_contains "$(printf '%s' "$fg" | grep -E '^    if:')" "github.event_name != 'merge_group'" "the fork gate does not run (and fail) in the merge queue"
+for c in "AI review classify" "AI review" "AI review fork gate"; do assert_contains "$(cat "$ROOT/docs/ci/ai-review.md")" "\`review / $c\`" "the docs say to require: $c"; done
+assert_contains "$(cat "$WFY")" "remove-label re-review" "the re-review label is consumed by the run"
 echo "review.mjs (gate on the model's findings; review-only)"
 OUT="$T/claude-out.json"
 MOCK="$T/mock-fetch.mjs"
