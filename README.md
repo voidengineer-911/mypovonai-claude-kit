@@ -21,7 +21,7 @@ The ~0.2 GB vs ~2.3 GB figure was measured on the author's Mac, one Node monorep
 
 ## Install
 
-**Release status:** `v0.1.0` is the latest published tag. This source tree identifies as `0.2.0`; that does not mean `v0.2.0` has been tagged or published. Use a tagged ref for a reproducible install and a pinned commit when adopting an unreleased workflow.
+**Release status:** this source tree identifies as `0.2.0`. The [releases page](https://github.com/voidengineer-911/mypovonai-claude-kit/releases) lists what is published. Use a tagged ref for a reproducible install and a pinned commit when adopting an unreleased workflow.
 
 Requirements: `git`, `python3`, `bash`. macOS (APFS clones), Linux (reflink clones on btrfs/xfs/zfs, plain copies elsewhere) or Windows through Git Bash (see [docs/windows.md](docs/windows.md); Dev Drive/ReFS gives near-free copies). `gh` is used for merged-PR checks, `jq` by `kit sessions`, `graphify` optionally by `blast-radius.sh`.
 

@@ -54,6 +54,7 @@ for x in vnd.api next.js release.v1 b.git shared.md; do lacks "$m" "$x" "quiet a
 HEX=0123456789abcdef0123456789abcdef; GL=glpat; printf 'Use `~/k/%s.txt`, `~/k/%s-Ab1Cd2Ef3Gh4Ij5K.txt` and `~/k/Ab1Cd2Ef3Gh4Ij5Kl6Mn7.txt`.\n' "$HEX" "$GL" >> "$P/CLAUDE.md"
 h="$(part_of 'paths named')"; for x in "$HEX" "$GL-" Ab1Cd2; do lacks "$h" "$x" "a random-looking name is not printed: ${x%%[0-9]*}..."; done
 assert_contains "$h" "CLAUDE.md line 3" "the report gives its line instead"
+assert_contains "$m" "5 names whose first folder is not here" "but it counts them (and the second half of a path with a space), because a removed folder looks the same"
 lacks "$m" "sk-abc" "a name that looks like a secret is not printed"; assert_contains "$m" "name hidden" "but the report says there is one"
 
 echo "hostile files"

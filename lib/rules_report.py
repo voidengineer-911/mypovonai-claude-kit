@@ -209,7 +209,7 @@ for p in [x[0] for x in loaded] + skills + extra:
     if real(p) not in done:
         done.add(real(p))
         files.append(p)
-missing, skipped = [], 0
+missing, skipped, foreign = [], 0, 0
 
 
 def cut_at_space(p):
@@ -256,7 +256,8 @@ for p in files:
                     skipped += 1   # a user-level file may mean any repo
                     continue
                 if not in_skill and not t.startswith("./") and not any(os.path.exists(os.path.join(b, t.split("/")[0])) for b in {base, project, root}):
-                    continue   # a package, a branch, a media type or a web address
+                    foreign += 1   # a package, a branch, a media type, a web address, or a folder that was removed
+                    continue
                 tries = [os.path.join(b, t) for b in {base, project, root} | ({os.path.dirname(x) for x in skills} if in_skill else set())]
             else:
                 continue
@@ -271,6 +272,9 @@ if not missing:
     print("  none")
 if skipped:
     print(f"  not checked: {skipped} relative paths in user-level files, which may belong to any repo")
+
+if foreign:
+    print(f"  not checked: {foreign} names whose first folder is not here (a package, a web address, or a folder that was removed)")
 
 print("\nshouting (capital NEVER, ALWAYS, MUST, CRITICAL... outside code)")
 loud = sorted(((len(SHOUT.findall(prose(read(p) or ""))), p) for p in files), key=lambda x: (-x[0], x[1]))
