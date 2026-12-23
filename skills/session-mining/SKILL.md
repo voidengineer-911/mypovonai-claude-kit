@@ -6,7 +6,7 @@ description: Use when asked what past Claude Code sessions reveal, "what can you
 # Session Mining
 
 ## Overview
-Mine the Claude Code transcripts in `~/.claude/projects/**/*.jsonl` for recurring requests, corrections, rituals and broken automation, then turn the strongest patterns into skills, script fixes and notes. The request recurs; this is the repeatable recipe.
+Mine the Claude Code transcripts in `~/.claude/projects/**/*.jsonl` for recurring requests, corrections, rituals and broken automation, then turn the strongest patterns into skills, script fixes and notes.
 
 ## Health check FIRST (cheap, always)
 If you run a passive learning loop (see [instinct-loop.md](instinct-loop.md)), verify it before mining by hand:
@@ -25,7 +25,7 @@ Fix the loop before or alongside manual mining; otherwise the same request recur
 Split the extracted files across 3 to 4 subagents. Each reports: recurring request types (counts and quotes), corrections and frustrations (verbatim), repeated multi-step rituals, weaknesses in headless templates (dedup gaps, blank payloads, truncation), and candidate skills, with an explicit DO-NOT-PROPOSE list of automation that already exists.
 
 ## Turning findings into artifacts
-- A repeated manual ritual becomes a skill; the mined sessions are the failing baseline, so cite them in the skill.
+- A repeated manual ritual becomes a skill; use the mined sessions as its failing test cases, but keep their history out of the skill text (see `rules-check`).
 - A defect in a headless template gets a script patch (dedup hash gates, empty-payload guards, do not consume input on failure).
 - A one-off lesson becomes a note in the project's memory or docs.
 - Every fix gets a blast-radius sweep: other scripts sharing the same broken path or pattern.

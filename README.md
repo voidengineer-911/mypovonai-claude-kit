@@ -21,7 +21,7 @@ The ~0.2 GB vs ~2.3 GB figure was measured on the author's Mac, one Node monorep
 
 ## Install
 
-**Release status:** `v0.1.0` is the latest published tag. This source tree identifies as `0.2.0`; that does not mean `v0.2.0` has been tagged or published. Use a tagged ref for a reproducible install and a pinned commit when adopting an unreleased workflow.
+**Release status:** this source tree identifies as `0.2.0`. The [releases page](https://github.com/voidengineer-911/mypovonai-claude-kit/releases) lists what is published. Use a tagged ref for a reproducible install and a pinned commit when adopting an unreleased workflow.
 
 Requirements: `git`, `python3`, `bash`. macOS (APFS clones), Linux (reflink clones on btrfs/xfs/zfs, plain copies elsewhere) or Windows through Git Bash (see [docs/windows.md](docs/windows.md); Dev Drive/ReFS gives near-free copies). `gh` is used for merged-PR checks, `jq` by `kit sessions`, `graphify` optionally by `blast-radius.sh`.
 
@@ -32,7 +32,7 @@ Requirements: `git`, `python3`, `bash`. macOS (APFS clones), Linux (reflink clon
 /plugin install mypovonai-claude-kit@mypovonai
 ```
 
-(One step on Claude Code 2.1.275 or later: `/plugin install mypovonai-claude-kit --marketplace voidengineer-911/mypovonai-claude-kit`.) This registers 14 hooks and 14 skills; no `install.sh`, no `settings.json` edits. Your settings live in `~/.claude/kit/kit.conf` (`kit config` creates it from the template). Do not also run `install.sh`: each guard would run twice (`kit doctor` warns).
+(One step on Claude Code 2.1.275 or later: `/plugin install mypovonai-claude-kit --marketplace voidengineer-911/mypovonai-claude-kit`.) This registers 14 hooks and 15 skills; no `install.sh`, no `settings.json` edits. Your settings live in `~/.claude/kit/kit.conf` (`kit config` creates it from the template). Do not also run `install.sh`: each guard would run twice (`kit doctor` warns).
 
 ### 2. Homebrew (the `kit` command; then wire it in)
 
@@ -135,6 +135,7 @@ After `gh pr merge` (trusted orgs only) the `post-merge-auto-cleanup` hook sweep
 | Memory ([docs](docs/memory.md)) | `kit memory init\|add\|recall\|lint` | plain-markdown lessons with an index that stays small |
 | | `kit encode-lesson`, `kit check-originality` | draft a candidate check from a lesson; find near-duplicate notes |
 | Extras ([docs](docs/tools/extras.md)) | `kit skill-comply`, `kit restore-drill`, `kit statusline` | measure rule compliance; prove a restore works (not configured = exit 3); a status line |
+| | `kit rules-report` | what your rules files cost per session, text loaded twice, dead paths, shouting (read-only) |
 
 ## Configuration
 
@@ -147,7 +148,7 @@ One file, `kit.conf`: projects dir, worktree dir, trusted GitHub orgs, dependenc
 | `bin/` | `kit`, `new-task-worktree`, `wt-deps`, `worktree-cleanup`, `workspace-hygiene`, `sessions-live`, `blast-radius`, `notify-macos`, and the `kit-<name>` commands above | [docs/tools/](docs/tools/) |
 | `hooks/` | 9 PreToolUse guards, 2 PostToolUse helpers, 3 session hooks | [docs/tools/hooks.md](docs/tools/hooks.md) |
 | `ci/`, `.github/workflows/` | scripts and reusable workflows for AI review and PR quality | [docs/ci/](docs/ci/) |
-| `skills/` | 14 skills, below | [docs/tools/skills.md](docs/tools/skills.md) |
+| `skills/` | 15 skills, below | [docs/tools/skills.md](docs/tools/skills.md) |
 | `tests/` | plain-bash suite: `bash tests/run.sh` | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 | Skill | For |
@@ -157,6 +158,7 @@ One file, `kit.conf`: projects dir, worktree dir, trusted GitHub orgs, dependenc
 | `benchmark-vet` | vet a number before you quote it |
 | `babysit-prs` | drive PRs to merged |
 | `correct` | turn a correction into a guard, not a note |
+| `rules-check` | clean up your own CLAUDE.md, skills, commands and agents: duplicates, stale facts, shouting |
 | `audit-from-source` | audit a codebase against the failure modes in any article, video or post |
 | `ecosystem-research` | mine real production failures for a domain before you build |
 | `session-mining` | find automation opportunities in your past sessions |

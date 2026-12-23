@@ -5,7 +5,7 @@ description: Neon Postgres operational traps. Use when writing or reviewing a DA
 
 # Neon Postgres Ops
 
-A pre-flight checklist for anything that touches a Neon connection string, a test database reset, a high-isolation transaction, or backup and restore. Every rule is a trap that has taken a real project down.
+A pre-flight checklist for anything that touches a Neon connection string, a test database reset, a high-isolation transaction, or backup and restore.
 
 ## 1. A pooled `DATABASE_URL` needs `?pgbouncer=true`
 
@@ -60,7 +60,7 @@ Fixes in order: raise `connection_limit` (and set `pool_timeout`) in the service
 - **PITR is the primary recovery path**: branch at any timestamp inside the retention window. Default retention is short; raise it to the plan maximum via the API (`history_retention_seconds`; there is no neonctl flag). Restore with `neonctl branches create --parent <main> --timestamp <ISO-UTC>`.
 - **An untested restore is a hope.** Drill both paths on throwaway branches regularly: PITR at N minutes ago plus a counts check, and dump restore into an empty schema plus a counts check. Plain SQL dumps without `--clean` need `DROP SCHEMA public CASCADE` first; dump restores do not preserve RLS runtime wiring, so re-apply it.
 - Per-commit snapshot branches cost real money at scale; do not use them as backups.
-- An endpoint with `min_cu == max_cu` and `suspend_timeout_seconds=0` never scales down or suspends: a silent always-on bleed. Check `GET /api/v2/projects/<id>/endpoints`; lower `min_cu` and set a suspend timeout.
+- Silent always-on cost: an endpoint with `min_cu == max_cu` cannot scale down, and one that is queried more often than its suspend timeout never suspends. In the API, `suspend_timeout_seconds` `0` means the plan default (300 s) and `-1` means never suspend. Check `GET /api/v2/projects/<id>/endpoints`; lower `min_cu`, then find the cron, poller or health check that keeps it awake (see `neon-audit`).
 - Headless jobs (cron, launchd, CI) must authenticate with `NEON_API_KEY`, never interactive OAuth: the token expires between runs and `neonctl` falls back to opening a browser, hanging the job.
 
 ## Pre-flight checklist

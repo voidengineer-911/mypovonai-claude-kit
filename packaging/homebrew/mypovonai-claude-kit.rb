@@ -8,7 +8,7 @@ class MypovonaiClaudeKit < Formula
   sha256 "TO_FILL"
   license "MIT"
 
-  depends_on "python3"
+  uses_from_macos "python"
   depends_on "jq" => :recommended
 
   def install
