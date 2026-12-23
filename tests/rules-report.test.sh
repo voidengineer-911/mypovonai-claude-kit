@@ -51,18 +51,24 @@ printf 'Read `references/shared.md`.\n' >> "$C/skills/demo/SKILL.md"
 printf 'Send `application/vnd.api`, see `vercel/next.js`, `origin/release.v1` and `github.com/a/b.git`. Use `~/k/sk-abcDEF123456.txt`.\n' >> "$P/CLAUDE.md"
 m="$(part_of 'paths named')"
 for x in vnd.api next.js release.v1 b.git shared.md; do lacks "$m" "$x" "quiet about $x"; done
+HEX=0123456789abcdef0123456789abcdef; GL=glpat; printf 'Use `~/k/%s.txt`, `~/k/%s-Ab1Cd2Ef3Gh4Ij5K.txt` and `~/k/Ab1Cd2Ef3Gh4Ij5Kl6Mn7.txt`.\n' "$HEX" "$GL" >> "$P/CLAUDE.md"
+h="$(part_of 'paths named')"; for x in "$HEX" "$GL-" Ab1Cd2; do lacks "$h" "$x" "a random-looking name is not printed: ${x%%[0-9]*}..."; done
+assert_contains "$h" "CLAUDE.md line 3" "the report gives its line instead"
 lacks "$m" "sk-abc" "a name that looks like a secret is not printed"; assert_contains "$m" "name hidden" "but the report says there is one"
 
 echo "hostile files"
 soon() { perl -e 'alarm shift; exec @ARGV' 15 bash "$RR" --dir "$P" --claude-dir "$C" >/dev/null 2>&1; }
 { printf '`'; head -c 200000 /dev/zero | tr '\0' .; printf 'x`\n'; } > "$C/commands/dots.md"; assert_exit 0 "200,000 dots in one code span" soon
 rm "$C/commands/dots.md"
-if ln -s .. "$C/rules/up" 2>/dev/null && [ -L "$C/rules/up" ]; then
-  ln -s .. "$C/rules/up2"; assert_exit 0 "links that lead back to their own folder" soon; rm "$C/rules/up" "$C/rules/up2"
-fi
-if [ "$(uname -s)" = Darwin ] || [ "$(uname -s)" = Linux ]; then
+if [ "$(uname -s)" = Darwin ] || [ "$(uname -s)" = Linux ]; then   # Git Bash on Windows copies instead of linking and has no pipes
+  ln -s .. "$C/rules/up"; ln -s .. "$C/rules/up2"; assert_exit 0 "links that lead back to their own folder" soon; rm "$C/rules/up" "$C/rules/up2"
+  printf 'x\n' > "$C/commands/$(printf 'a\033[31m\nnote: forged').md"; printf 'NEVER\n' >> "$C/commands/$(printf 'a\033[31m\nnote: forged').md"; out="$(rr)"
+  lacks "$out" "$(printf '\033')" "a control character in a file name is not printed"
+  assert_eq 0 "$(printf '%s\n' "$out" | grep -c '^note: forged')" "a line break in a file name cannot start a line of its own"; rm "$C/commands/"*forged.md
   mkfifo "$C/rules/pipe.md"; assert_exit 0 "a pipe named like a rule" soon; rm "$C/rules/pipe.md"
 fi
+python3 -I -c 'import json; print(json.dumps({"claudeMdExcludes": ["*a" * 19 + str(i) for i in range(50000)]}))' > "$C/settings.json"
+assert_exit 0 "50,000 exclude patterns" soon; assert_contains "$(rr)" "only the first 200" "and the report says it did not use them all"; printf '{}' > "$C/settings.json"
 head -c 4200000 /dev/zero | tr '\0' a > "$C/rules/huge.md"; out="$(rr)"
 lacks "$(part loaded)" "huge.md" "a file over 4 MiB is not counted, because Claude Code skips it"; assert_contains "$out" "over 4 MiB" "and the report says so"; rm "$C/rules/huge.md"
 

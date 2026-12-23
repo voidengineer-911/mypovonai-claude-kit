@@ -20,10 +20,15 @@ notes, texts = [], {}
 SHOUT = re.compile(r"\b(?:NON-NEGOTIABLE|NEVER|ALWAYS|MUST|CRITICAL|IMPORTANT|MANDATORY|ABSOLUTELY)\b")
 
 
+def clean(t):
+    """No control character of a file name reaches the terminal or an agent that reads this report."""
+    return "".join(c if c.isprintable() else f"\\x{ord(c):02x}" for c in t)
+
+
 def show(p):
     p = p.replace(os.sep, "/")
     h = home.replace(os.sep, "/")
-    return "~" + p[len(h):] if p.startswith(h + "/") else p
+    return clean("~" + p[len(h):] if p.startswith(h + "/") else p)
 
 
 def late():
@@ -98,7 +103,10 @@ for s in (os.path.join(claude, "settings.json"), os.path.join(project, ".claude"
         got = json.loads(raw)
         ex = got.get("claudeMdExcludes") or []
         if isinstance(ex, list):
-            excludes += [x for x in ex if isinstance(x, str) and len(x) < 500 and x.count("*") < 20]
+            use = [x for x in ex[:200] if isinstance(x, str) and len(x) < 500 and x.count("*") < 20]
+            excludes += use
+            if len(use) < len(ex):
+                notes.append(f"note: {show(s)} has unusual claudeMdExcludes; only the first 200 plain patterns were used")
         else:
             notes.append(f"note: claudeMdExcludes in {show(s)} is not a list, so it was ignored")
         if s == os.path.join(claude, "settings.json"):
@@ -119,7 +127,7 @@ loaded, seen = [], set()   # (path, bytes, kind)
 
 
 def load(p, kind, hops=0, limit=None):
-    if real(p) in seen or excluded(p) or late():
+    if real(p) in seen or late() or excluded(p):
         return
     text = read(p)
     if text is None:
@@ -212,7 +220,15 @@ def cut_at_space(p):
         return False
 
 
-SECRET = re.compile(r"\b(?:sk-|gh[pousr]_|github_pat_|xox[a-z]-|AKIA|eyJ)|(?=[\w+-]{0,60}\d)(?=[\w+-]{0,60}[A-Z])(?=[\w+-]{0,60}[a-z])[\w+-]{28,}")
+SECRET = re.compile(r"\b(?:sk-|gh[pousr]_|github_pat_|glpat-|xox[a-z]-|AKIA|eyJ)|[0-9a-fA-F]{24,}")
+
+
+def hidden(t):
+    """Does a part of this path look like a key? Then only its place is printed, never its name."""
+    words = re.findall(r"[A-Za-z0-9+_-]{16,}", t)
+    return bool(SECRET.search(t)) or any(re.search(r"\d", w) and re.search(r"[a-z]", w) and re.search(r"[A-Z]", w) for w in words)
+
+
 SYSTEM = ("Users", "home", "opt", "etc", "usr", "var", "Volumes", "mnt", "srv")
 for p in files:
     text = read(p) or ""
@@ -245,10 +261,10 @@ for p in files:
             else:
                 continue
             if not any(os.path.exists(x) or cut_at_space(x) for x in tries):
-                missing.append((p, "(a path that looks like a secret, name hidden)" if SECRET.search(t) else t))
+                missing.append((p, f"line {text.count(chr(10), 0, max(text.find(t), 0)) + 1}, a path that looks like a secret (name hidden)" if hidden(t) else clean(t)))
 print("\npaths named in rules that were not found (some may be created later)")
 for p, t in missing[:40]:
-    print(f"  {show(p)}: {t}")
+    print(f"  {show(p)} {t}" if t.endswith("(name hidden)") else f"  {show(p)}: {t}")
 if len(missing) > 40:
     print(f"  and {len(missing) - 40} more")
 if not missing:
