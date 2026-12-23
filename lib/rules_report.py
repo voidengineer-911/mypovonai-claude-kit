@@ -13,6 +13,8 @@ import time
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 real = os.path.realpath
+if os.name == "nt" and os.environ.get("HOME"):
+    os.environ["USERPROFILE"] = os.environ["HOME"]   # Git Bash uses HOME; expanduser on Windows reads only USERPROFILE
 project, claude, home = real(sys.argv[1]), real(sys.argv[2]), real(os.path.expanduser("~"))
 MAX = 4 * 1024 * 1024   # Claude Code skips an instruction file over 4 MiB
 END = time.monotonic() + 20
