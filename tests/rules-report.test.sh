@@ -5,6 +5,7 @@
 RR="$ROOT/bin/kit-rules-report"; C="$HOME/.claude"; P="$HOME/work/app"
 rr() { bash "$RR" --dir "$P" --claude-dir "$C" 2>&1; }
 part() { printf '%s\n' "$out" | awk -v h="$1" 'index($0, h) == 1 {on = 1; next} /^$/ {on = 0} on'; }
+part_of() { out="$(rr)"; part "$1"; }
 lacks() { case "$1" in *"$2"*) bad "$3 (found '$2')" ;; *) ok "$3" ;; esac; }
 mkdir -p "$C/skills/demo/scripts" "$C/commands" "$C/rules" "$P/.claude/rules" "$P/docs"; git -C "$P" init -q
 RULES='Work in small steps, because a small change is easy to undo.'
@@ -22,8 +23,18 @@ out="$(rr)"; l="$(part loaded)"
 lacks "$l" "AGENTS.md" "with a project CLAUDE.md, AGENTS.md is not read"
 assert_contains "$l" "docs/more.md" "an @import is counted"; lacks "$l" "docs/example.md" "an @path in a code span is not an import"
 assert_contains "$l" "rules/a.md" "a rule without paths is counted"; lacks "$l" "rules/b.md" "a path-scoped rule is not"
-printf '{"projectInstructions":"claude-md-and-agents-md"}' > "$C/settings.json"; out="$(rr)"
-assert_contains "$(part loaded)" "~/AGENTS.md" "the setting that reads both is honoured"; printf '{}' > "$C/settings.json"
+setting() { printf '{"pluginConfigs":{"%s":{"options":{"instructionFiles":"%s"}}}}' "$1" "$2"; }
+for id in cc-plugin-agents-md@builtin agents-md@builtin; do
+  setting "$id" claude-md-and-agents-md > "$C/settings.json"; assert_contains "$(part_of loaded)" "~/AGENTS.md" "$id: the setting that reads both is honoured"
+done
+printf '{}' > "$C/settings.json"; setting cc-plugin-agents-md@builtin claude-md-and-agents-md > "$P/.claude/settings.json"
+lacks "$(part_of loaded)" "AGENTS.md" "Claude Code ignores that setting in a project, and so does the report"; rm "$P/.claude/settings.json"
+mv "$P/CLAUDE.md" "$T/kept.md"; assert_contains "$(part_of loaded)" "~/AGENTS.md" "without a project CLAUDE.md, AGENTS.md is read"
+setting cc-plugin-agents-md@builtin claude-md > "$C/settings.json"; lacks "$(part_of loaded)" "AGENTS.md" "claude-md: AGENTS.md is never read"
+mv "$T/kept.md" "$P/CLAUDE.md"; setting cc-plugin-agents-md@builtin managed-only > "$C/settings.json"; lacks "$(part_of loaded)" ".md" "managed-only: none of these files load"
+printf '{"claudeMdExcludes":"**/AGENTS.md"}' > "$C/settings.json"; out="$(rr)"
+assert_contains "$(part loaded)" "~/.claude/CLAUDE.md" "an exclude that is not a list excludes nothing"; assert_contains "$out" "is not a list" "and the report says so"
+printf '{}' > "$C/settings.json"
 
 echo "paths"
 mkdir -p "$HOME/My Notes"; printf 'x\n' > "$P/docs/real.md"; : > "$C/skills/demo/scripts/ok.sh"
@@ -34,6 +45,26 @@ out="$(rr)"; m="$(part 'paths named')"
 for x in "docs/gone.md" "~/gone/tool.sh" "scripts/lost.sh"; do assert_contains "$m" ": $x" "not found: $x"; done
 for x in real.md "~/My" "<name>" /api/users e.com /help ok.sh gate.sh; do lacks "$m" "$x" "quiet about $x"; done
 assert_contains "$m" "not checked: 1 relative" "a relative path in a user-level file is reported as not checked"
+
+mkdir -p "$C/skills/other/references"; printf 'x\n' > "$C/skills/other/SKILL.md"; printf 'x\n' > "$C/skills/other/references/shared.md"
+printf 'Read `references/shared.md`.\n' >> "$C/skills/demo/SKILL.md"
+printf 'Send `application/vnd.api`, see `vercel/next.js`, `origin/release.v1` and `github.com/a/b.git`. Use `~/k/sk-abcDEF123456.txt`.\n' >> "$P/CLAUDE.md"
+m="$(part_of 'paths named')"
+for x in vnd.api next.js release.v1 b.git shared.md; do lacks "$m" "$x" "quiet about $x"; done
+lacks "$m" "sk-abc" "a name that looks like a secret is not printed"; assert_contains "$m" "name hidden" "but the report says there is one"
+
+echo "hostile files"
+soon() { perl -e 'alarm shift; exec @ARGV' 15 bash "$RR" --dir "$P" --claude-dir "$C" >/dev/null 2>&1; }
+{ printf '`'; head -c 200000 /dev/zero | tr '\0' .; printf 'x`\n'; } > "$C/commands/dots.md"; assert_exit 0 "200,000 dots in one code span" soon
+rm "$C/commands/dots.md"
+if ln -s .. "$C/rules/up" 2>/dev/null && [ -L "$C/rules/up" ]; then
+  ln -s .. "$C/rules/up2"; assert_exit 0 "links that lead back to their own folder" soon; rm "$C/rules/up" "$C/rules/up2"
+fi
+if [ "$(uname -s)" = Darwin ] || [ "$(uname -s)" = Linux ]; then
+  mkfifo "$C/rules/pipe.md"; assert_exit 0 "a pipe named like a rule" soon; rm "$C/rules/pipe.md"
+fi
+head -c 4200000 /dev/zero | tr '\0' a > "$C/rules/huge.md"; out="$(rr)"
+lacks "$(part loaded)" "huge.md" "a file over 4 MiB is not counted, because Claude Code skips it"; assert_contains "$out" "over 4 MiB" "and the report says so"; rm "$C/rules/huge.md"
 
 echo "shouting"
 printf 'NEVER do it. ALWAYS ask. This is CRITICAL.\n```\nMUST not count\n```\nThe `NEVER` flag, never mind.\n' > "$C/commands/loud.md"

@@ -29,7 +29,7 @@ assert_eq 15 "$n_skills" "15 skills ship"
 n_guard=$(pyget "$ROOT/hooks/hooks.json" 'len({h["command"] for g in d["hooks"]["PreToolUse"] for h in g["hooks"]})')
 n_help=$(pyget "$ROOT/hooks/hooks.json" 'len({h["command"] for g in d["hooks"]["PostToolUse"] for h in g["hooks"]})')
 assert_eq "9 2" "$n_guard $n_help" "9 guard hooks (PreToolUse) and 2 helpers (PostToolUse) ship"
-for f in "$ROOT/.claude-plugin/plugin.json" "$ROOT/.claude-plugin/marketplace.json" "$ROOT/README.md"; do
+for f in "$ROOT/.claude-plugin/plugin.json" "$ROOT/.claude-plugin/marketplace.json" "$ROOT/README.md" "$ROOT/docs/awesome-claude-code-entry.md"; do
   assert_contains "$(cat "$f")" "$n_skills skills" "$(basename "$f") says $n_skills skills"
   assert_contains "$(cat "$f")" "$n_guard guard" "$(basename "$f") says $n_guard guard hooks"
   case "$(cat "$f")" in *"10 hooks"*|*"11 skills"*|*"14 skills"*) bad "$(basename "$f") still has a stale count" ;; *) ok "$(basename "$f") has no stale count" ;; esac

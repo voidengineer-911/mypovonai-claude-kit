@@ -6,13 +6,17 @@ import hashlib
 import json
 import os
 import re
+import stat
 import sys
+import time
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 real = os.path.realpath
 project, claude, home = real(sys.argv[1]), real(sys.argv[2]), real(os.path.expanduser("~"))
-MAX = 1024 * 1024
+MAX = 4 * 1024 * 1024   # Claude Code skips an instruction file over 4 MiB
+END = time.monotonic() + 20
+notes, texts = [], {}
 SHOUT = re.compile(r"\b(?:NON-NEGOTIABLE|NEVER|ALWAYS|MUST|CRITICAL|IMPORTANT|MANDATORY|ABSOLUTELY)\b")
 
 
@@ -22,12 +26,51 @@ def show(p):
     return "~" + p[len(h):] if p.startswith(h + "/") else p
 
 
+def late():
+    if time.monotonic() < END:
+        return False
+    if "stopped" not in texts:
+        texts["stopped"] = None
+        notes.append("note: stopped after 20 seconds, so the lists below are incomplete")
+    return True
+
+
 def read(p):
-    try:
-        with open(p, "rb") as f:
-            return f.read(MAX).decode("utf-8", "replace")
-    except OSError:
-        return None
+    """The text of a regular file (never a pipe or a device), or None. Each file is read once."""
+    key = real(p)
+    if key not in texts:
+        texts[key] = None
+        try:
+            st = os.stat(key)
+            if stat.S_ISREG(st.st_mode) and st.st_size > MAX:
+                notes.append(f"note: {show(p)} is over 4 MiB, so it was not read (Claude Code skips such a file)")
+            elif stat.S_ISREG(st.st_mode) and not late():
+                with open(key, "rb") as f:
+                    texts[key] = f.read(MAX).decode("utf-8", "replace")
+        except OSError:
+            pass
+    return texts[key]
+
+
+def md_files(d):
+    """Every *.md below d. Links are followed, but each real folder is visited once."""
+    out, todo, been = [], [d], set()
+    while todo and len(been) < 5000 and not late():
+        d = todo.pop()
+        if real(d) in been:
+            continue
+        been.add(real(d))
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for n in names:
+            p = os.path.join(d, n)
+            if os.path.isdir(p):
+                todo.append(p)
+            elif n.endswith(".md"):
+                out.append(p)
+    return sorted(out)
 
 
 def under(p, d):
@@ -44,8 +87,8 @@ def prose(text):
     return re.sub(r"`[^`\n]*`", " ", re.sub(r"^(```|~~~).*?^\1", " ", text, flags=re.S | re.M))
 
 
-# ---- settings: claudeMdExcludes, and whether AGENTS.md is read beside CLAUDE.md
-excludes, both = [], False
+# ---- settings: claudeMdExcludes, and which instruction files load (Claude Code reads that one only from the user's settings)
+excludes, mode = [], "claude-md-or-agents-md"
 for s in (os.path.join(claude, "settings.json"), os.path.join(project, ".claude", "settings.json"),
           os.path.join(project, ".claude", "settings.local.json")):
     raw = read(s)
@@ -53,10 +96,17 @@ for s in (os.path.join(claude, "settings.json"), os.path.join(project, ".claude"
         continue
     try:
         got = json.loads(raw)
-        excludes += [x for x in got.get("claudeMdExcludes") or [] if isinstance(x, str)]
-        both = both or "claude-md-and-agents-md" in [v for v in got.values() if isinstance(v, str)]
-    except (ValueError, AttributeError, TypeError):
-        print(f"note: {show(s)} is not valid JSON, so its excludes were not read")
+        ex = got.get("claudeMdExcludes") or []
+        if isinstance(ex, list):
+            excludes += [x for x in ex if isinstance(x, str) and len(x) < 500 and x.count("*") < 20]
+        else:
+            notes.append(f"note: claudeMdExcludes in {show(s)} is not a list, so it was ignored")
+        if s == os.path.join(claude, "settings.json"):
+            for plugin in ("agents-md@builtin", "cc-plugin-agents-md@builtin"):
+                entry = (got.get("pluginConfigs") or {}).get(plugin) or {}
+                mode = (entry.get("options") or {}).get("instructionFiles") or mode
+    except (ValueError, AttributeError, TypeError, RecursionError):
+        notes.append(f"note: {show(s)} is not valid JSON or has an unexpected shape, so it was not fully read")
 
 
 def excluded(p):
@@ -69,7 +119,7 @@ loaded, seen = [], set()   # (path, bytes, kind)
 
 
 def load(p, kind, hops=0, limit=None):
-    if not os.path.isfile(p) or real(p) in seen or excluded(p):
+    if real(p) in seen or excluded(p) or late():
         return
     text = read(p)
     if text is None:
@@ -85,26 +135,27 @@ def load(p, kind, hops=0, limit=None):
 
 
 def rules(d):
-    for p in sorted(glob.glob(os.path.join(glob.escape(d), "**", "*.md"), recursive=True)):
+    for p in md_files(d):
         if not re.search(r"^paths\s*:", frontmatter(read(p) or ""), re.M):
             load(p, "rule")
 
 
-load(os.path.join(claude, "CLAUDE.md"), "user")
-rules(os.path.join(claude, "rules"))
+if mode != "managed-only":
+    load(os.path.join(claude, "CLAUDE.md"), "user")
+    rules(os.path.join(claude, "rules"))
 chain, d = [], project
 while os.path.dirname(d) != d:
     chain.insert(0, d)
     d = os.path.dirname(d)
 main = [os.path.join(d, n) for d in chain for n in ("CLAUDE.md", os.path.join(".claude", "CLAUDE.md"), "CLAUDE.local.md")]
 main = [p for p in main if os.path.isfile(p) and real(p) != real(os.path.join(claude, "CLAUDE.md"))]
-for p in main:
+for p in main if mode != "managed-only" else []:
     load(p, "project")
-if both or not main:   # ~/.claude/CLAUDE.md does not count, so an AGENTS.md copy of it still loads
+if mode == "claude-md-and-agents-md" or (mode == "claude-md-or-agents-md" and not main):   # ~/.claude/CLAUDE.md does not count, so an AGENTS.md copy of it still loads
     for d in chain:
         for n in ("AGENTS.md", os.path.join(".claude", "AGENTS.md")):
             load(os.path.join(d, n), "project")
-if real(os.path.join(project, ".claude")) != claude:
+if mode != "managed-only" and real(os.path.join(project, ".claude")) != claude:
     rules(os.path.join(project, ".claude", "rules"))
 root = next((d for d in reversed(chain) if os.path.exists(os.path.join(d, ".git"))), project)
 load(os.path.join(claude, "projects", re.sub(r"[^A-Za-z0-9]", "-", root), "memory", "MEMORY.md"), "memory", limit=25 * 1024)
@@ -115,7 +166,7 @@ for d in scopes:
     e = glob.escape(d)
     skills += sorted(glob.glob(os.path.join(e, "skills", "*", "SKILL.md")))
     for sub in ("commands", "agents"):
-        extra += sorted(glob.glob(os.path.join(e, sub, "**", "*.md"), recursive=True))
+        extra += md_files(os.path.join(d, sub))
 desc = 0
 for p in skills:
     fm = frontmatter(read(p) or "")
@@ -123,6 +174,9 @@ for p in skills:
         m = re.search(r"^description\s*:(.*(?:\r?\n[ \t]+.*)*)", fm, re.M)
         desc += len(m.group(1).strip().encode()) if m else 0
 
+for n in notes:
+    print(n)
+shown = len(notes)
 print("loaded in every session")
 for p, n, kind in loaded:
     print(f"  {n:>8} bytes  {kind:<8} {show(p)}")
@@ -158,6 +212,7 @@ def cut_at_space(p):
         return False
 
 
+SECRET = re.compile(r"\b(?:sk-|gh[pousr]_|github_pat_|xox[a-z]-|AKIA|eyJ)|(?=[\w+-]{0,60}\d)(?=[\w+-]{0,60}[A-Z])(?=[\w+-]{0,60}[a-z])[\w+-]{28,}")
 SYSTEM = ("Users", "home", "opt", "etc", "usr", "var", "Volumes", "mnt", "srv")
 for p in files:
     text = read(p) or ""
@@ -166,8 +221,11 @@ for p in files:
     code += [ln for m in re.finditer(r"^(```|~~~)[^\n]*\n(.*?)^\1", text, re.S | re.M) for ln in m.group(2).splitlines()]
     for span in code:
         for t in re.split(r"[\s\"'=,;()\[\]]+", span):
-            t = re.sub(r"(?::\d+(?:-\d+)?)?[.:]*$", "", t.split("#")[0])
-            if "/" not in t or t in told or re.search(r"[<>{}*$|?@\\\u2026]|\.\.\.|://|%|YYYY|[Xx]{3}", t):
+            t = t.split("#")[0].rstrip(".:")
+            if len(t) > 300 or "/" not in t:
+                continue
+            t = re.sub(r":\d+(?:-\d+)?$", "", t)
+            if t in told or late() or re.search(r"[<>{}*$|?@\\\u2026]|\.\.\.|://|%|YYYY|[Xx]{3}", t):
                 continue
             told.add(t)
             if t.startswith("~/"):
@@ -181,11 +239,13 @@ for p in files:
                 if not (in_skill or (under(real(p), project) and not under(real(p), claude))):
                     skipped += 1   # a user-level file may mean any repo
                     continue
-                tries = [os.path.join(b, t) for b in {base, project, root}]
+                if not in_skill and not t.startswith("./") and not any(os.path.exists(os.path.join(b, t.split("/")[0])) for b in {base, project, root}):
+                    continue   # a package, a branch, a media type or a web address
+                tries = [os.path.join(b, t) for b in {base, project, root} | ({os.path.dirname(x) for x in skills} if in_skill else set())]
             else:
                 continue
             if not any(os.path.exists(x) or cut_at_space(x) for x in tries):
-                missing.append((p, t))
+                missing.append((p, "(a path that looks like a secret, name hidden)" if SECRET.search(t) else t))
 print("\npaths named in rules that were not found (some may be created later)")
 for p, t in missing[:40]:
     print(f"  {show(p)}: {t}")
@@ -202,4 +262,6 @@ for n, p in [x for x in loud if x[0]][:15]:
     print(f"  {n:>4}  {show(p)}")
 if not loud or not loud[0][0]:
     print("  none")
+for n in notes[shown:]:
+    print("\n" + n)
 print("\nNothing was changed. To judge and fix: the `rules-check` skill, or `/doctor prompt-audit` in Claude Code.")
